@@ -4,7 +4,7 @@ bin/
 output/**/*
 .envrc
 # Keep the bulk literature cache local; retain selected primary references.
-inspiration/*
+inspiration/**
 !inspiration/papers/
 inspiration/papers/*
 !inspiration/papers/monolift-plos25.pdf
@@ -14,6 +14,7 @@ inspiration/papers/*
 docs/sprints/drafts/
 /tmp/monolift-e2e/
 test/e2e/targets/*/bin/
+
 
 # Raw probe outputs can exceed GitHub's file limits. Keep summaries/reports.
 docs/research/runs/**
