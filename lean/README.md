@@ -4,7 +4,7 @@ This directory contains the first formal model for the thesis's liftability
 contract. It is an independent Lean model, not a Go compiler and not a network
 transport model.
 
-The broader component boundaries and exploratory roadmap are in [`docs/research/monolift-liftability-architecture.md`](../docs/research/monolift-liftability-architecture.md).
+The broader component boundaries and exploratory roadmap are in [`docs/research/2026-11-26-liftability-architecture.md`](../docs/research/2026-11-26-liftability-architecture.md).
 
 ## What it models
 
@@ -20,8 +20,9 @@ The broader component boundaries and exploratory roadmap are in [`docs/research/
 The examples cover a pure value operation, caller-owned slice mutation,
 caller-alias escape, singleton-owned receiver mutation, external state,
 and a missing error channel. The trace examples are deliberately written in
-Lean today. The Go fixtures in `testdata/liftability/main.go` are the small
-programs that the future SSA-to-liftability adapter should summarize.
+Lean today. The [canonical Go examples](../testdata/liftability/README.md)
+live outside this directory so static analysis and future verification can
+share them. They are not wired into the Lean check.
 
 The current model proves properties of the abstract summary. It does not yet
 prove that a Go SSA analysis produces a sound summary for arbitrary Go. That

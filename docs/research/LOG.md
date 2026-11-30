@@ -4,6 +4,20 @@ Newest entries come first. The **Current direction** in the newest entry is the 
 
 The repository copy is canonical. The Obsidian note “Monolift research log” is a navigation mirror; update both when recording a session. Detailed research notes remain linked historical artifacts.
 
+## 2026-11-29 — Session 3 — Lean branch next-step discussion
+
+### Current direction
+
+The [thesis direction](thesis-direction.md) remains the baseline: establish admissible Go partitions separately from the controller's deployment and transition decisions. On `research/lean-experiments`, [the Lean architecture](monolift-liftability-architecture.md) explores checking abstract ownership/effect facts from Go SSA. No tool dependency or next implementation task was selected here.
+
+### Findings and candidate next step
+
+The [current Lean model](../../lean/MonoliftLean/Liftability.lean) proves a caller-write frame property over hand-authored traces. It does not establish that SSA summaries are sound, that receiver-derived state is exclusively owned, or that every admitted read still gets the right value after extraction. The branch removed its earlier GoLean experiment; the [preceding review](2026-11-29-golean-goose-perennial.md) still supports using GoLean as an independent test tool and Goose/Perennial later for one actual generated artifact. Suggested first experiment: connect the existing fixtures to a minimal SSA fact export and distinguish copied argument reads from live caller-heap dependencies. Keep unresolved effects explicit. No tests or proofs were run in this discussion.
+
+### Next question
+
+What is the smallest set of SSA evidence that lets Lean distinguish pure value operations, caller aliases, and a receiver that is only conditionally singleton-owned?
+
 ## 2026-11-29 — Session 2 — GoLean and Goose/Perennial comparison
 
 ### Current direction
