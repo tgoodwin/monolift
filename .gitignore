@@ -3,7 +3,14 @@ memcheck
 bin/
 output/**/*
 .envrc
-inspiration/
+# Keep the bulk literature cache local; retain selected primary references.
+inspiration/*
+!inspiration/papers/
+inspiration/papers/*
+!inspiration/papers/monolift-plos25.pdf
+!inspiration/papers/ignis-pldi19.pdf
+!inspiration/papers/monolift-plos25.txt
+!inspiration/papers/ignis-pldi19.txt
 docs/sprints/drafts/
 /tmp/monolift-e2e/
 test/e2e/targets/*/bin/

@@ -3,6 +3,8 @@
 Semantic index over `inspiration/` — papers, repos, and HTML snapshots.
 Each topic file cites specific files and page/line numbers.
 
+Start with the [primary paper source catalog](sources.md) for repository PDFs, stable citation keys, publication links, and checksums for Monolift and Ignis. Those selected PDFs are retained in Git; the remaining literature collection is a local cache.
+
 ## Topics
 
 | # | Topic | Key files |

@@ -1,8 +1,16 @@
 # Monolift research — index
 
-Research artifacts accumulate here as sprints and inspiration work produce them. This file is the map: scan the sections below to find where a given effort's outputs live. Append a new section when a new research effort lands; don't file things at the root without updating this index.
+This is the entry point for current research notes and historical investigations. Add a link and short description here whenever a new research effort is saved.
 
-Convention: canonical outputs (the ones future sprints cite) live at the top level under stable names. Source artifacts (individual model runs, intermediate drafts) live in subdirectories. Everything under `docs/research/` is tracked; per-sprint scratch that shouldn't live forever belongs in `/tmp/` or a sprint drafts directory.
+New research notes use `YYYY-MM-DD-descriptive-topic.md` at the top level. Preserve older stable filenames and references. Supporting artifacts belong in descriptive subdirectories; temporary scratch belongs in `/tmp/`. Historical sprint records remain available, but new research does not use sprint planning or ledger updates by default.
+
+## Start here
+
+- [Research log — current direction and daily history](LOG.md). Read the newest entry first.
+- [Initial partitioning research agenda](2026-10-13-partitioning-research-agenda-v1.md); subsequent revisions are recorded in the log.
+- [Primary paper sources](index/sources.md) — workshop paper and Ignis PDFs, text extracts, and citation conventions.
+- [Literature topic index](index/README.md) — earlier related-work notes grouped by topic.
+- [V2 implementation guide](../site/docs/index.md) and [architecture decisions](../decisions/README.md).
 
 ---
 
@@ -25,6 +33,7 @@ Bibliographic scaffolding for downloading and organizing the external research p
 - `download.md` — notes on the download workflow.
 - `acm-manual-downloads.md` — papers requiring manual download (ACM paywall).
 - `index/` — downloaded papers organized by category.
+- [Primary paper sources](index/sources.md) — selected repository PDFs, citation conventions, and bibliographic metadata for the workshop paper and Ignis; topic reading notes remain in `index/`.
 
 ## SPRINT-0007 — canonical-shape classifier + state-class inference
 
@@ -82,6 +91,9 @@ Targeted research into the industry shift back toward modular monoliths, focusin
 ## Partitioning research agenda (October 2026)
 
 - [2026-10-13-partitioning-research-agenda-v1.md](2026-10-13-partitioning-research-agenda-v1.md) — high-level reframing around semantically admissible network boundaries, alternative application partitionings, and development and deployment policies. Connects the workshop and spring v2 work and identifies questions for subsequent research sessions.
+- [2026-10-14-from-lifts-to-semantic-boundaries.md](2026-10-14-from-lifts-to-semantic-boundaries.md) — source-grounded comparison of workshop function lifts, interface lifts, and Ignis module boundaries; assesses Featherweight Go as a semantic scaffold and proposes operation-specific boundary contracts, admissibility obligations, and candidate correctness statements.
+- [2026-10-14-semantic-foundations-options.md](2026-10-14-semantic-foundations-options.md) — compares FG, Goose/Perennial/Grove, three primary multitier formalizations, and Service Weaver; separates preservation from accepted-contract conformance and develops three scoped proof approaches around owned state, uncertain completion, and joint partitioning.
+- [2026-10-14-tentative-partition-model.md](2026-10-14-tentative-partition-model.md) — tentative answers about partition contents, value-only boundary interactions, and preserved observations; one conservative admissibility rule and failure-aware refinement claim tested against pure computation, a singleton counter, and database-using logic.
 
 ## Thesis direction
 
@@ -91,9 +103,10 @@ Targeted research into the industry shift back toward modular monoliths, focusin
 
 ## How to add a new research effort
 
-When a sprint or research pass produces outputs here:
+When a research session produces outputs here:
 
-1. Decide which outputs are canonical (future sprints will cite them by name) vs. source (individual runs, intermediate drafts). Canonical at the top level, source in a subdirectory.
-2. Append a section to this README grouping the new artifacts, one line per file with what-it-is. Include the sprint pointer if applicable.
-3. Use stable filenames for canonical artifacts (`<topic>-v1.md`, not `<topic>-final-v2-real-final.md`) so cross-references stay stable.
-4. If an effort gets a follow-up (v2 research, a later sprint that extends it), append the new version as its own section and keep v1 in place; don't overwrite.
+1. Save the main note as `YYYY-MM-DD-descriptive-topic.md`; place supporting artifacts in a descriptive subdirectory.
+2. Add a dated section here linking each output and briefly describing it.
+3. Link relevant agenda questions, primary sources, and prior investigations. Distinguish evidence from proposed claims.
+4. Preserve earlier notes when a follow-up changes the conclusions and index the follow-up. Do not rename historical artifacts merely to match the new convention.
+5. Prepend a dated entry to [LOG.md](LOG.md), linking the work and any prior conclusions it revises. Update the Obsidian log mirror. Preserve completed entries and earlier notes instead of injecting new scope decisions into them.
