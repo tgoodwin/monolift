@@ -1,241 +1,153 @@
 # GoCore cut experiment concepts
 
-This is a short map of the concepts currently being explored in the GoCore
-experiment. They are experimental conventions, not settled Monolift semantics.
-The separate [`lean/MonoliftLean`](../../lean/README.md) model is speculative and
-is not connected to this project.
-
-Implementation:
-
-- [`Cut.lean`](Monolift/Cut.lean): command-line inputs, boundary  selection (currnently just function name),
-  execution, boundary entry/return observations, and JSON output.
-  - [`selectedEntry`](Monolift/Cut.lean#L124): detects entry and captures the
-    actual arguments.
-  - [`selectedFrameExit`](Monolift/Cut.lean#L119): recognizes the selected
-    frame's completed return.
-- [`Footprint.lean`](Monolift/Footprint.lean): heap reachability and access
-  comparison.
-  - [`Footprint.atEntry`](Monolift/Footprint.lean#L116): snapshots the heap at
-    cut entry.
-- [`README.md`](README.md#build): build and run instructions.
+This document describes the concepts and analysis goals of the GoCore cut
+experiment. Implementation status and limitations are recorded in the
+[research log](../../docs/research/LOG.md).
 
 ## The experiment
 
+This research uses GoCore's executable abstract machine to explore the semantic
+implications of introducing a deployment boundary within a Go program. Small Go
+programs give us concrete cases in which to examine arguments, results, shared
+state, and effects.
+
+The experiment brings together three things:
+
+- a **program and concrete run**, providing the behavior to examine;
+- a **cut**, selecting a code region's interaction with the surrounding program;
+- a **boundary model**, describing the behavior we want to explore at that cut
+  (e.g., what if this cut was a _network_ boundary?).
+
+Observations from those runs can help us develop candidate static analyses and
+expose counterexamples to proposed boundary rules.
+
+## Cuts
+
+A **cut** selects where we study an operation's interaction with the surrounding
+program. We want to understand what enters the operation, what it can access
+or change, and what the caller observes when it returns. The analysis includes
+the operation's callees and their state dependencies.
+
+For example, selecting the call
+[`Mutate(&value)`](../../testdata/liftability/pointer-mutation/main.go#L11)
+raises a question about the caller's memory: the operation receives access to a
+location that the caller can also reach. Selecting the value call
+[`Shift`](../../testdata/liftability/nested-cuts/main.go#L16) gives us a simpler
+case to compare against it.
+
+## Boundary models
+
+A **boundary model** specifies how arguments and results cross a cut, how state
+is made available to the operation, and which outcomes the caller can observe.
+It provides the assumptions under which we assess whether introducing the
+boundary preserves the program's behavior.
+
+For a network boundary, these questions include copying and reconstructing
+values, assigning ownership of mutable state, preserving external-resource
+access, and defining failure and retry behavior. State retained between calls
+also introduces requirements on service lifetime and initialization.
+
+## Analyses we want to explore
+
+The goal is an interprocedural reachability and effect analysis: account for
+state accessible to the operation and its callees, identify reads and writes,
+and determine how those accesses interact with the surrounding program.
+
+| Question | Analysis goal |
+| --- | --- |
+| What state can both sides of the cut reach? | Find reachable memory and aliases through arguments, receivers, closure captures, globals, and callees. |
+| How does the operation use that state? | Determine read/write footprints, including mutations of captured or indirectly referenced state. |
+| What must cross the boundary? | Identify argument and result graphs, alias relationships, and reconstruction requirements under the boundary model. |
+| What behavior must be preserved? | Compare results, state changes, synchronization, ordering, and external effects. |
+| What can the caller conclude after a failure? | Relate caller-visible outcomes to possible execution and effects, including repeated execution. |
+
+## Exploring those questions with GoCore
+
+GoCore exposes machine configurations, heap locations, and memory-access events.
+We can use these to study reachability and effects during execution, then
+compare ordinary execution with execution under a proposed boundary model.
+
 ```text
 Go fixture
-  -> nativefrontend (the Go-source frontend that translates fixtures into GoLean wire format)
+  -> nativefrontend (translates Go source into GoLean wire format)
   -> GoLean wire
-  -> GoCore execution of an entry function
-  -> observe one selected function activation
-  -> report dynamic heap reachability and memory-access facts
+  -> GoCore execution of the selected entry function (GoLean's frontend omits main)
+  -> observations at the selected cut
+  -> reachability and effect analysis
 ```
 
-## Concept map
+### Examining shared reachability
+
+A **root** is a starting memory location for following references through the
+heap. We want to examine two sets of roots:
+
+- **Cut roots**: locations available to the selected operation through its
+  arguments, receiver, closure captures, and globals used by it or its callees.
+- **Context roots**: locations available to the surrounding program, including
+  its local state, globals, and other goroutines.
+
+Following references from each set gives the reachable memory on each side:
 
 ```text
-Program P
-  |
-  +-- Entry function: the function used to start the concrete run
-  |
-  +-- Cut C: a selected GoCore FuncId observed during that run
-          |
-          +-- selectedEntry: detects entry and captures actual arguments
-      +-- selected frame: GoCore's runtime state for this function activation
-          +-- continuation below the frame
-            +-- result cells: GoCore locations (Locs) in the selected frame where the
-              function stores its ordinary return values before the caller resumes
-          +-- activation memory trace
+cut roots     --reachability--> cutReachable
+context roots --reachability--> contextReachable
 
-At cut entry:
-  roots = starting Locs extracted from frames, environment, and arguments
-  caller roots  --reachability-->  caller footprint
-  cut roots     --reachability-->  cut footprint
-                                      |
-  disjointness check: caller footprint ∩ cut footprint
-
-During the activation:
-  GoCore memory events --> reads / writes
-  writes minus result cells --> writesOutsideTransfer
-  writesOutsideTransfer ∩ caller footprint --> writesIntoCaller
+shared = cutReachable ∩ contextReachable
 ```
 
-This is a dynamic disjointness check inspired by separation-logic footprints,
-not a proof of a separation-logic assertion. Shared reachability indicates
-potential interference; writesIntoCaller records observed writes into caller-
-reachable locations for this execution. Result cells are exempted from that
-write check as described below.
+The selected activation's local bindings contribute to the cut roots alongside
+the other sources above. Roots and reachable sets evolve as execution allocates
+memory, changes references, or acquires references through calls or communication.
 
-## The manually chosen inputs
+Shared reachability identifies potential interaction. Read/write effects and
+the boundary's ownership rules determine how that interaction must be preserved.
 
-The command currently requires:
+TODO: specify complete root discovery and tracking as execution progresses.
 
-```text
---input <wire.json>       concrete GoLean program
---function <name>         function used to start the run
---cut <name>              GoCore function identity to observe
-```
+### Examining reads and mutations
 
-For example:
+For each operation, we want to determine which locations it and its callees
+read or write, which remain accessible to the context, and which escape through
+results or retained references.
 
-```text
---function ProbeRun --cut Shift
-```
+For [`Shift`](../../testdata/liftability/nested-cuts/main.go#L10), the question is
+whether the result depends only on the supplied value and whether its execution
+changes any state observable by the context.
 
-These are the only inputs that choose the program and observed function. The
-root sets and locations are not manually configured. They are computed from
-the GoCore machine state at runtime.
+For [`Mutate`](../../testdata/liftability/pointer-mutation/main.go#L5), a write
+through the supplied pointer updates caller-visible state. A boundary that
+copies the pointed-to value must account for that update.
 
-`--cut` currently selects a GoCore `FuncId`; eventually this will be a source-level annotation or call site. If the same function is called twice, this prototype does not yet
-distinguish the two activations.
+A closure presents the same question through a captured reference. If it
+increments a captured counter, we need to know who else can observe that
+counter and how the boundary preserves its sharing. State owned by a singleton
+service can support mutations under an appropriate lifetime and ownership
+contract.
 
-## How a selected activation is found
+### Arguments, results, and retained state
 
-[`selectedEntry`](Monolift/Cut.lean#L124) checks each **machine configuration**—a
-snapshot of GoCore's execution state, including the current control step,
-active frames, heap, and pending calls—using GoCore's `entryCallSite?`. When the
-configured `--cut` function is entered, it
-captures the actual `GoValue` arguments and asks
-[`Footprint.atEntry`](Monolift/Footprint.lean#L116) for a heap snapshot.
+The boundary model determines how argument and result object graphs are copied
+or reconstructed, which alias relationships matter, and where state retained
+between calls belongs. Reachability and escape information help identify these
+requirements, including state reachable through returned pointers or closures.
 
-[`selectedFrameExit`](Monolift/Cut.lean#L119) recognizes the selected frame's
-completed return after its deferred calls (calls registered by Go `defer`
-statements), if any, have finished.
+TODO: define the transfer and reconstruction model and its preservation obligations.
 
-A **frame** is GoCore's runtime state for one active function invocation. The
-selected frame holds that activation's environment and the locations used for
-its return values. It is distinct from the continuation frames below it, which
-represent the suspended callers. The observer uses the selected frame to
-identify the cut's roots and result cells.
+### From executions to static analyses
 
-## GoCore heap and locations
+A concrete GoCore run supplies a trace of accesses and observations for its
+inputs and execution path. These runs can expose counterexamples and serve as
+test cases for an analysis.
 
-GoCore has an explicit `Heap` model. References are `Loc` values, including the
-locations inside `GoValue.addr` values. The observer uses that existing heap,
-frame state, and memory trace. It does not create a second heap or invent
-pointer identities.
+A static analysis for admission must conservatively account for the behaviors
+allowed by its assumptions, including indirect calls and state dependencies.
+Unresolved dependencies need an explicit unknown result.
 
-## Reachability
+TODO: connect GoCore observations to conservative summaries and boundary checks.
 
-A **root** is a starting `Loc`. The observer computes the locations reachable
-from a list of roots by repeatedly looking up heap payloads and following any
-locations they contain. It remembers visited locations, so aliases and cycles
-are handled as graph reachability rather than assumed to be trees.
+## Experiment references
 
-There are two current root sets:
-
-- **Caller roots**: locations found in continuation frames below the selected
-  frame.
-- **Cut roots**: locations found in the selected frame's environment and in
-  the selected call's arguments.
-
-The implementation derives these with
-[`valueRoots`](Monolift/Footprint.lean#L14),
-[`envRoots`](Monolift/Footprint.lean#L25),
-[`frameRoots`](Monolift/Footprint.lean#L28), and
-[`callerFrameRoots`](Monolift/Footprint.lean#L57).
-
-The result is two dynamic sets:
-
-```text
-callerReachable = locations reachable from caller roots
-cutReachable    = locations reachable from cut roots
-```
-
-If the sets share a location, the selected activation and the continuation
-can both reach that location. This is shared reachability, not yet a complete
-ownership judgment.
-
-## Result cells
-
-The selected GoCore frame contains locations where its result values will be
-stored. This document calls them **result cells**.
-
-The implementation and JSON currently call these `transferRoots`. That name is
-provisional and easy to misread: the experiment is not yet modeling network
-transfer. For now, a result cell simply means:
-
-> a location used for the selected function's ordinary return is excluded
-> from the forbidden-write set.
-
-It does not yet model the object graph reachable through a returned pointer,
-serialization, copying, address renaming, or reconstruction.
-
-## Footprint and access trace
-
-A **footprint** is the dynamic summary of one observed activation. It combines:
-
-- `callerReachable`;
-- `cutReachable`;
-- their shared locations, reported as `overlap`;
-- locations read and written according to GoCore's `StepLabel.trace`.
-
-The observer derives:
-
-```text
-writesOutsideTransfer = writes - result cells
-writesIntoCaller      = writesOutsideTransfer ∩ callerReachable
-```
-
-The current JSON field for `result cells` is `transferRoots`.
-
-The access trace reports what this execution did. It does not enumerate all
-accesses possible for other inputs, branches, retries, or errors.
-
-## Current examples
-
-### Value operation: [`Shift`](../../testdata/liftability/nested-cuts/main.go#L10)
-
-`Shift` receives a value rather than an address into caller state. Its observed
-non-result footprint is disjoint from the caller's reachable locations, so the
-probe reports:
-
-```text
-status: disjoint
-overlap: []
-writesIntoCaller: []
-```
-
-### Pointer mutation: [`Mutate`](../../testdata/liftability/pointer-mutation/main.go#L5)
-
-`Mutate(&value)` receives a location that the continuation can also reach.
-GoCore records a write to that location, so the probe reports:
-
-```text
-status: overlap
-overlap: [Loc ...]
-writesIntoCaller: [Loc ...]
-writesOutsideTransfer: [Loc ...]
-```
-
-The location is discovered from the runtime heap and argument value. Nothing
-in the experiment special-cases `Mutate` or a particular location number.
-
-## BoundaryModel
-
-[`BoundaryModel`](Monolift/Cut.lean#L18) is currently only a harness control:
-
-- `failure-free` runs normally;
-- `fail-at-entry` stops before the selected function executes;
-- `fail-at-return` stops before the caller resumes.
-
-These are synthetic observations. They do not yet model a Go error, panic,
-timeout, retry, serialization failure, continuation rewrite, or caller-visible
-failure behavior.
-
-## What is still provisional?
-
-The experiment currently relies on several simplifying conventions:
-
-- roots are inferred from frames and values, not from a proven ownership
-  discipline;
-- the result-cell exemption is shallow and not a transfer/reconstruction
-  model;
-- unsupported pointer-bearing forms need explicit `unknown` handling rather
-  than being silently treated as having no roots;
-- access collection does not yet identify recursive, repeated, or concurrent
-  activations precisely;
-- the result is dynamic evidence for one execution, not a universal proof.
-
-The next questions are how to resolve source-level cut annotations, represent
-unknowns, identify one activation, model value transfer, and compare execution
-with an actual boundary transformation.
+- [`README.md`](README.md): harness controls, build and run instructions.
+- [`Cut.lean`](Monolift/Cut.lean): cut observation and boundary controls.
+- [`Footprint.lean`](Monolift/Footprint.lean): experimental root and access collection.
+- [Research log](../../docs/research/LOG.md): implementation details and open questions.

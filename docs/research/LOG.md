@@ -2,6 +2,157 @@
 
 Newest entries come first. The **Current direction** in the newest entry is the starting point for the next session. Entries record decisions and work, not implementation guarantees.
 
+## 2026-11-30 — Session 5 — Unified cut roots and an advisor-facing conceptual account
+
+### Current direction
+
+Explain the desired interprocedural reachability and effect analysis over the selected operation and its callees. Use cut roots for all sources of memory access on that side, and context roots for the surrounding program. Track sharing, reads/writes, escapes, and their preservation under a boundary model. The selected activation's bindings contribute roots; no separate semantic analysis of that frame was identified as necessary. Root discovery, changes during execution, and conservative summaries remain research obligations.
+
+### Agreed clarification and documentation
+
+The user wants the [concepts document](../../experiments/gocore-cut/CONCEPTS.md) to support an advisor discussion by explaining the intended analysis. Reworked it around that purpose, replacing the current-evidence table with analysis goals and consolidating cut roots and the boundary-roots placeholder into one concept. This revises [Session 4](#2026-11-30--session-4--concepts-distinguish-the-analysis-goal-from-the-current-probe): implementation status belongs here, while concise TODOs identify unfinished definitions in the conceptual account. Frame-specific sets can still explain provenance or support instrumentation. No new algorithm or implementation task was selected. The user also asked to avoid repeated “X, not Y” constructions and incidental caveat paragraphs.
+
+### Implementation details retained from the prior account
+
+- [Footprint.atEntry](../../experiments/gocore-cut/Monolift/Footprint.lean#L116) currently derives `cutRoots` from the selected environment and arguments, and `callerRoots` from suspended continuation frames. The conceptual cut/context root sets are broader analysis goals. The current snapshot has no independent global roots or complete view of other goroutines; [closure capture traversal](../../experiments/gocore-cut/Monolift/Footprint.lean#L14) covers captures present in inspected values. Unsupported pointer-bearing forms need explicit unknown handling, and recursive, repeated, or concurrent activations need precise identification.
+- The [JSON report](../../experiments/gocore-cut/Monolift/Footprint.lean#L143) calls ordinary result cells `transferRoots`, removes those cells from `overlap`, and computes `writesOutsideTransfer = writes - transferRoots` and `writesIntoCaller = writesOutsideTransfer ∩ callerReachable`. These exemptions are shallow. Empty reported overlap supplies insufficient evidence for safe extraction. Transfer/reconstruction and behavior preservation remain to be modeled; the concept document's `shared` expression describes the intended reachability intersection without encoding the report's result-cell exception.
+- [BoundaryModel](../../experiments/gocore-cut/Monolift/Cut.lean#L18) currently selects ordinary observation or synthetic stops at entry/return with unresolved caller-visible failure semantics. Entry/return observers inspect GoCore configurations and completed deferred-call handling. The harness starts the selected function after package initialization; precise CLI details remain in the [experiment README](../../experiments/gocore-cut/README.md). The separate `lean/MonoliftLean` model remains speculative and unconnected to this experiment.
+
+Only documentation changed. The conceptual account describes goals; code behavior is unchanged.
+
+### Next question
+
+What root and effect semantics account for the whole cut and its context as references and ownership change during execution, and what generic preservation claim should a conservative summary support?
+
+## 2026-11-30 — Session 4 — Concepts distinguish the analysis goal from the current probe
+
+### Current direction
+
+Account for all state an operation may access and how its reads and mutations interact with the surrounding program. Treat the current entry-time argument/environment root snapshot as an exploratory probe, not an adopted complete analysis or a sufficient admission criterion. The broader analysis and the meaning of boundary roots remain open; no implementation change was selected.
+
+### Documentation clarification
+
+Updated the [concepts document](../../experiments/gocore-cut/CONCEPTS.md#analyses-we-want-to-explore) at the user's request to make the distinction explicit. This carries forward the [accessible-state clarification](#2026-11-30--session-2--accessible-state-extends-beyond-the-current-cut-roots) and [closure finding](#2026-11-30--session-3--closure-captures-and-observable-mutation). The reachability section explains why the prototype begins with the selected activation, names the missing scope, and preserves boundary roots as an open question rather than presenting a third implemented root set. Empty overlap does not establish isolation or safe extraction. Only documentation changed.
+
+### Next question
+
+What broader roots and execution observations are sufficient to account for boundary-relevant state, including global and transitive dependencies and sharing with the rest of the program?
+
+## 2026-11-30 — Session 3 — Closure captures and observable mutation
+
+### Current direction
+
+Continue accounting for the operation's full potentially accessible state, as clarified in [Session 2](#2026-11-30--session-2--accessible-state-extends-beyond-the-current-cut-roots). Captured mutable state is part of that scope. Judge boundary compatibility by ownership, sharing, and preservation of observable effects; mutation alone does not establish incompatibility. No new admission rule or implementation task was selected.
+
+### Clarification and source finding
+
+A closure can mutate a captured variable without an explicit pointer parameter. Copying its environment can change which state is updated and what surrounding code observes. State contained within a service can still support stateful operations under the declared boundary and lifetime contract.
+
+The current observer already has capture-aware mechanisms: [GoCore entryCallSite?](../../vendor/golean/GoLean/GoCore/Machine.lean#L5501) includes captured values in function-value call arguments, and [valueRoots](../../experiments/gocore-cut/Monolift/Footprint.lean#L14) follows captures inside a function value. Closure state is therefore not categorically absent from current cut roots. This source finding does not validate end-to-end closure coverage, global dependencies, or preservation under extraction. No fixture runs, tests, or concept-document edits were made.
+
+### Next question
+
+Can a closure-mutation fixture distinguish the captured cell's observed write and caller sharing, then expose what a copying boundary would fail to preserve?
+
+## 2026-11-30 — Session 2 — Accessible state extends beyond the current cut roots
+
+### Current direction
+
+Continue exploring cuts and boundary models through GoCore executions, with Lean's generic proof obligations separate from concrete observations. Boundary analysis must account for the operation's potentially accessible state, including dependencies through callees. The current entry-time argument/environment reachability is partial evidence, not a complete memory footprint or an admission guarantee. No analysis implementation or new boundary policy was selected.
+
+### Clarification
+
+The discussion of [cut roots](../../experiments/gocore-cut/CONCEPTS.md#examining-shared-reachability) exposed a scope distinction: [Footprint.atEntry](../../experiments/gocore-cut/Monolift/Footprint.lean#L116) traverses locations from the selected environment and arguments; it does not independently add globals used by the function or its callees. A global write can therefore be absent from this root-based sharing calculation even though it appears in the access trace. Caller roots from suspended continuation frames likewise do not establish all state reachable by the rest of the program, including other goroutines.
+
+This makes explicit an existing requirement in [state ownership](monolift-semantic-requirements.md#1-state-ownership), rather than adopting a new one. Receiver and closure state, globals, indirect dependencies, and allocations or references acquired during execution all need accounting appropriate to the boundary contract. Accounting for state does not imply copying all of it: arguments, partition-owned state, temporary allocations, and external resources can have different roles. A dynamic run observes accesses for that run; general admission needs conservative coverage of possible accesses or explicit unknowns.
+
+This qualifies the current report's interpretation without changing the [preceding startup finding](#2026-11-30--goleans-omission-of-main-is-a-harness-scope-decision). No code or concept-document edits, builds, or tests were made in this clarification.
+
+### Next question
+
+What minimal GoCore observation or analysis accounts for globals and transitive state dependencies on both sides of a cut, while keeping observed accesses distinct from conservative possible accesses?
+
+## 2026-11-30 — GoLean's omission of main is a harness scope decision
+
+### Current direction
+
+Continue evaluating GoCore executions as evidence for cut and boundary analyses, while keeping Lean's generic proof obligations distinct from concrete observations. The [preceding proof-authority clarification](#2026-11-29--session-6--what-lean-and-golean-add-beyond-an-ordinary-checker) remains in force. No whole-program frontend extension or proof dependency was selected.
+
+### Finding
+
+Source inspection explains the `main` caveat in the [experiment concepts](../../experiments/gocore-cut/CONCEPTS.md). The vendored [frontend emitter](../../vendor/golean/tools/nativefrontend/emit.go#L233) explicitly drops the main unit's `main`: native Go uses it to print observations, while GoCore executes a named subject function, matching the differential coverage harness. The [entry-mode rationale](../../vendor/golean/tools/nativefrontend/entrymode.go#L21) describes the oracle harness supplying `main` around subjects. Its [recorded scope decision](../../vendor/golean/tools/nativefrontend/entrymode.go#L63) keeps `main` unexported in both modes; exporting it in default mode with its own native oracle remains a possible later extension. This is a frontend/harness scope choice, not evidence of an inherent GoCore limitation.
+
+For Monolift, [runCut](../../experiments/gocore-cut/Monolift/Cut.lean#L240) executes modeled package initialization and then the selected function directly. Consequently, setup performed only in the application's `main` is not automatically part of that run. This qualifies the baseline being observed; it does not establish whole-program behavior or change the notion of a cut. No builds or tests were run for this source inspection.
+
+### Next question
+
+For the next cut fixture, what caller context and application setup must be represented explicitly when execution begins below `main`?
+
+## 2026-11-29 — Session 6 — What Lean and GoLean add beyond an ordinary checker
+
+### Current direction
+
+Lean is worthwhile only if it is the proof authority for generic semantic claims, not merely the implementation language of a placement predicate. A normal-language checker can compute admissible placements. Lean should instead let Monolift prove once that accepted summaries satisfy an abstract contract, and potentially check proof-carrying summaries or a verified checker. GoLean may provide a source operational semantics and an Iris-like logic layer, but its exact maturity and relationship to the checked-in GoLean model need verification before making it a foundation decision.
+
+### Clarification
+
+The useful separation is between three obligations: the Go SSA analysis must soundly produce a summary; the Lean checker must be sound for the abstract summary semantics; and the generated partitioned program must preserve the source contract under explicit transport assumptions. Lean directly helps with the second and can later help relate the first or third. It does not make an executable predicate more trustworthy merely because that predicate is written in Lean.
+
+GoLean and a Liftability Summary are compatible. GoLean can supply an executable source semantics and support differential tests or a later proof that GoCore executions are abstracted by the summary. A custom summary remains useful because it is the product-specific abstraction needed for placement sets, ownership assumptions, unknowns, diagnostics, and annotations. Goose/Perennial remains the stronger candidate for proof-oriented ownership and generated-handler obligations, subject to its supported source subset.
+
+### Next question
+
+Can a restricted GoCore fragment support a useful abstraction theorem from executions to Liftability Summaries, and which generic Liftability theorem should be made kernel-checked before implementing an executable checker?
+
+## 2026-11-29 — Session 5 — Liftability summaries in relation to GoLean and Goose/Perennial
+
+### Current direction
+
+Treat a custom Liftability IR as a small abstract fact summary or certificate boundary, not as a replacement for GoLean, Goose/Perennial, or concurrent separation logic. The likely architecture has separate layers: Go SSA extracts conservative facts; Lean checks generic liftability rules; GoLean can provide executable source/model comparisons; Goose/Perennial/Grove can later support deeper proofs of generated code and distributed protocols. No framework or dependency has been selected.
+
+### Comparison and clarification
+
+GoLean's JSON wire translates a Go program into GoCore, an executable operational model. That is useful for modeling values, aliases, and observations and for differential testing, but it is broader than the liftability question and does not by itself prove that an analyzer's admission rule is sound. Goose translates a supported Go subset into GooseLang terms intended for Iris-style reasoning. Perennial supplies separation-logic specifications and adequacy machinery; Grove supplies distributed reasoning patterns and explicit protocol premises. These systems are stronger candidates for concrete execution or generated-handler proofs than for an automatic arbitrary-Go admission checker.
+
+A custom summary creates product-specific possibilities: set-valued placement queries, conservative unknowns, source-level diagnostics, ownership annotations, and alternate analysis frontends. It also creates a semantic gap. The summary must preserve stable root identities, aliases, boundary shapes, effects, and provenance; otherwise Lean may prove a theorem about an incomplete or misclassified summary. User annotations should instantiate declarative ownership or external-resource assumptions, not require users to write Lean proofs.
+
+The current `Owner` labels in the Lean trace model are too close to conclusions. A better boundary keeps SSA facts such as `write(receiver)` and `write(global count)` separate from cut facts such as `receiver is uniquely region-owned` or `global count remains caller-reachable`. This makes the `shared-global` case expressible and makes the singleton assumption visible.
+
+The liftability problem overlaps with the frame and ownership concerns of concurrent separation logic, but is not yet a CSL proof. A first summary can act as a coarse footprint and ownership abstraction. Later, Goose/Perennial could prove a generated adapter or handler using predicates, invariants, codec contracts, and transport assumptions. The static summary cannot by itself establish retry safety, failure semantics, or preservation of the concrete operation's results.
+
+### Candidate staged approach
+
+1. Define a minimal abstract summary with roots, boundary shapes, reads/writes/escapes, result aliases, and explicit unknown effects.
+2. Analyze whole-cut reachability and ownership separately from the operation summary.
+3. Have Lean compute admissible placements and prove generic frame-style properties over admitted summaries.
+4. Use GoLean-style differential tests to expose aliasing and transformation mismatches on a restricted fragment.
+5. Use Goose/Perennial/Grove for one concrete generated singleton or RPC artifact if a deeper proof is needed.
+
+This extends the prior [architecture](2026-11-26-liftability-architecture.md) and [GoLean/Goose comparison](2026-11-29-golean-goose-perennial.md) without selecting a proof stack. The remaining question is whether the first custom summary should be treated as an analysis result, a checkable certificate, or both.
+
+### Next question
+
+What trust boundary and soundness obligation should connect Go SSA to the minimal summary, and which parts should be tested with GoLean versus proved with Goose/Perennial or a restricted Lean model?
+
+## 2026-11-29 — Session 4 — Lean as a reusable liftability checker
+
+### Current direction
+
+Use very small canonical Go programs as test vectors for a reusable Lean model, not as the subjects of user-authored theorems. Monolift users should not need to write Lean theorems about their arbitrary applications. The compiler should extract facts, and a generic Lean checker should reason about those facts and return admissible placements or refusal.
+
+### Clarification and candidate next step
+
+The new [liftability fixtures](../../testdata/liftability/README.md) are useful because they isolate three analysis questions: copied value data with no retained state, receiver state that may be singleton-owned, and a global whose access remains shared with the caller. Their expected observations should become regression tests for the Go-to-Liftability-IR extraction, not separate formal theorems about `Shift`, `Counter`, or `Increment`.
+
+The reusable proof boundary remains the abstract one in the [liftability architecture](2026-11-26-liftability-architecture.md): Go SSA produces a normalized summary, Lean interprets that summary, and generic theorems establish properties such as caller-state preservation when the summary satisfies the placement contract. If ownership or an effect cannot be established from the analysis, the result should remain unknown and admission should be refused. Any future user-facing annotations should declare facts or constraints, not require users to write Lean proofs.
+
+This clarifies the preceding Session 3 suggestion to connect the fixtures to a minimal SSA export. The current Lean model still proves properties of hand-authored traces; it does not yet establish that the Go analysis produces sound summaries or that generated wrappers preserve the concrete program's behavior.
+
+### Next question
+
+What is the smallest Liftability IR and mechanically checked Go SSA lowering that distinguishes the three fixtures, while keeping the generic Lean theorem independent of any particular application?
+
+
 The repository copy is canonical. The Obsidian note “Monolift research log” is a navigation mirror; update both when recording a session. Detailed research notes remain linked historical artifacts.
 
 ## 2026-11-29 — Session 3 — Lean branch next-step discussion
