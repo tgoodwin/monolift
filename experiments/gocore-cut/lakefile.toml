@@ -1,0 +1,15 @@
+name = "MonoliftCut"
+version = "0.1.0"
+defaultTargets = ["monolift-cut"]
+
+[[require]]
+name = "GoLean"
+path = "../../vendor/golean"
+
+[[lean_lib]]
+name = "Monolift"
+globs = ["Monolift.Cut", "Monolift.Footprint"]
+
+[[lean_exe]]
+name = "monolift-cut"
+root = "Main"
