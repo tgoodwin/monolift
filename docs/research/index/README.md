@@ -20,6 +20,7 @@ Start with the [primary paper source catalog](sources.md) for repository PDFs, s
 | [09](09-correctness.md) | **Distributed Correctness, Types, and Proofs** | calm-cacm20, crdts, lvars, session-types, ironfleet, verdi |
 | [10](10-compiler-infra.md) | **Compiler Infrastructure and Program Analysis** | mlir-cgo21, verified-lifting, shadaj-dissertation-hydro |
 | [11](11-rl-ml-systems.md) | **RL and ML for Systems** | pensieve, decima, auto, park, cilantro |
+| [12](12-go-verification.md) | **Formal Verification for Go** | GoLean, Goose/Perennial, Grove |
 
 ## Cross-cutting themes
 

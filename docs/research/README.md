@@ -101,6 +101,10 @@ Targeted research into the industry shift back toward modular monoliths, focusin
 - [Full thesis proposal](thesis-proposal-2026-11-11.pdf) — the 24-page November 2026 proposal, including the Kamera context and the complete Monolift sections.
 - `thesis-figures/` — PNG renderings of the two preliminary Monolift experiment figures used by that note.
 
+## Go verification foundations (November 2026)
+
+- [GoLean and Goose/Perennial for Monolift](2026-11-29-golean-goose-perennial.md) — compares executable Go semantics and differential testing with Iris ownership and component proofs; distinguishes Lean Perennial from Rocq/Grove and proposes a shared singleton-counter experiment.
+
 ## How to add a new research effort
 
 When a research session produces outputs here:

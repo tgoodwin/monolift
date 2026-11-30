@@ -4,7 +4,7 @@ bin/
 output/**/*
 .envrc
 # Keep the bulk literature cache local; retain selected primary references.
-inspiration/**
+/inspiration/
 !inspiration/papers/
 inspiration/papers/*
 !inspiration/papers/monolift-plos25.pdf

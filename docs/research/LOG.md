@@ -4,6 +4,20 @@ Newest entries come first. The **Current direction** in the newest entry is the 
 
 The repository copy is canonical. The Obsidian note “Monolift research log” is a navigation mirror; update both when recording a session. Detailed research notes remain linked historical artifacts.
 
+## 2026-11-29 — Session 2 — GoLean and Goose/Perennial comparison
+
+### Current direction
+
+The [post-presentation thesis direction](https://github.com/tgoodwin/monolift/blob/e37ffdd/docs/research/thesis-direction.md) is the baseline: derive admissible Go partitionings, then let an adaptive Kubernetes controller choose among supported deployments and transitions. Keep compiler preservation and transition safety distinct. GoLean, Goose/Perennial, and CSL are relevant foundations to evaluate, not adopted dependencies or established Monolift guarantees.
+
+### Findings
+
+The [source review](2026-11-29-golean-goose-perennial.md) updates the [October foundations comparison](2026-10-14-semantic-foundations-options.md#goose-and-perennial-executable-state-models-and-implementation-refinement): Perennial’s primary branch is now Lean with Iris WP and adequacy, while the Rocq branch supplies the fuller published crash and Grove stack. GoLean ships an executable model and differential validation, not a program logic in the reviewed repo. Both frontends are trusted and produce different semantics. The suggested first use of both is to share fixtures and an abstract operation contract, not build a cross-model proof bridge.
+
+### Next question
+
+Can the current compiler emit a fixed singleton counter cut that Goose can translate and GoLean can help test on shared fixtures? Start with failure-free results and state effects; separately test and specify a lost reply after execution. No builds or proofs were run in this review.
+
 ## 2026-11-29 — Proposal and Obsidian scope audit
 
 ### Current direction
