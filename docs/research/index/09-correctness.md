@@ -4,6 +4,8 @@ Monolift's bounded model: no global state, no heap sharing, no migration.
 This section covers (a) what rules out problematic sharing statically, (b) what makes
 sharing safe by construction, and (c) formal verification of distributed systems.
 
+For GoLean, Goose/Perennial, and Grove, see [12 — Formal Verification for Go](12-go-verification.md).
+
 ## The CALM Theorem {#calm}
 
 **Source:** `inspiration/papers/calm-cacm20.pdf`

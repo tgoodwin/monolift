@@ -10,15 +10,29 @@ The central research question is:
 
 This agenda connects three concerns: the semantics that make a partition admissible, the alternative decompositions those partitions permit, and the operational choices available within that space. The form of a partition remains an open design question; functions, components with owned state, and larger regions may require different rules.
 
+## Agreed starting assumptions as of October 14
+
+The organizing constraint is **mutable application state is contained within a partition; Monolift does not synchronize shared mutable memory across partitions**. Containment concerns access, not just declarations: a mutable alias retained outside a partition can violate it. Other partitions interact through explicit boundary operations.
+
+This accommodates three useful cases: a pure computation with no retained mutable state; a persistent singleton partition, such as a counter service, that retains its own state; and application partitions accessing explicitly external databases or services. Externalized state and stateless application containers are an important motivation, but do not exclude singleton stateful partitions. Consistency of external storage remains the external service's responsibility.
+
+Conservative refusal is part of the model. Under the function-lift restrictions, writes to globals can make a cut inadmissible. Stateful behavior can instead be encapsulated within a persistent partition. A concrete-type assertion that would break after interface lifting can likewise cause refusal; the developer may refactor the code to make that boundary admissible. The framework need not transparently support every Go feature or repair every semantic mismatch. Exact rules for permitted external effects remain to be defined; access to external storage must not be silently equated with a pure computation.
+
+RPC failures remain explicit in the boundary contract. Formal reasoning should justify the supported boundaries and refusals, without turning this project into a general solution for state replication, migration, or distributed recovery. The workshop's function and interface lifts are useful starting observations, not mandatory primitives of the formal model. Featherweight Go, Goose/Perennial, and multitier formalisms are references to assess, not adopted foundations.
+
+The immediate formal question is: **when does a proposed partition contain its mutable application state and expose explicit interactions that permit separate execution under a declared network contract?** Establishing those conditions comes before choosing a calculus or scheduler. This clarification governs the broader exploratory options in the October 14 analysis notes.
+
 ## Why the framing is changing
 
-The workshop framing emphasized the expense of refactoring a monolith into distributed services. Its evaluation began with a highly modular application that was readily partitionable and explored performance-oriented distribution strategies. The spring 2026 work, referred to here as v2, pursued production applications such as Gitea and Mattermost, requiring substantial compiler and analysis work to handle less convenient program structure.
+The [Monolift workshop paper (PLOS 2025)](../../inspiration/papers/monolift-plos25.pdf) emphasized the expense of refactoring a monolith into distributed services. Its evaluation began with a highly modular application that was readily partitionable and explored performance-oriented distribution strategies. The spring 2026 work, referred to here as v2, pursued production applications such as Gitea and Mattermost, requiring substantial compiler and analysis work to handle less convenient program structure.
 
 The working motivation for this refocusing is that agentic coding reduces the effort of producing refactorings while leaving their reliability an important open problem. A research contribution centered on saving manual edits is therefore less compelling than an account of what distribution is allowed to change, which boundaries support it, and what evidence justifies those conclusions.
 
 Extending support to increasingly complicated applications remains useful engineering. The research agenda needs questions whose answers explain more than how many application shapes a compiler supports. Both existing settings can contribute: the workshop application exposes deployment choices when modularity is already present; v2 exposes dependencies that constrain those choices. Neither setting needs to be discarded or treated as the sole model of success.
 
-There is also substantial overlap with prior work on automated distribution. Ignis already combines module-boundary transformations, selective scale-out, and developer-supplied recipes governing distribution semantics. Its treatment of state and ordering makes a distinction based simply on “preserving behavior” insufficient. Monolift's prospective contribution must be established through the particular semantic account, analysis, and deployment freedoms it provides; using a compiler alone does not establish novelty. See [Ignis, sections 1–3](https://nikos.vasilak.is/p/ignis:pldi:2019.pdf).
+There is also substantial overlap with prior work on automated distribution. [Ignis (PLDI 2019), sections 1–3](../../inspiration/papers/ignis-pldi19.pdf), already combines module-boundary transformations, selective scale-out, and developer-supplied recipes governing distribution semantics. Its treatment of state and ordering makes a distinction based simply on “preserving behavior” insufficient. Monolift's prospective contribution must be established through the particular semantic account, analysis, and deployment freedoms it provides; using a compiler alone does not establish novelty.
+
+The [primary paper source catalog](index/sources.md) provides searchable text extracts, publication links, and citation conventions for both papers.
 
 ## Semantic foundations of possible partitions
 
@@ -26,7 +40,7 @@ The first question is what makes a network boundary admissible. Admissibility sh
 
 Go remains a reasonable prototype target. Its explicit error-return convention provides a natural place to report failures, but the existence of an `error` result does not establish that callers correctly handle new distributed outcomes. A lost response can leave the caller uncertain whether an effect occurred. Retrying or falling back to local execution may require additional justification.
 
-Monolift should make these differences explicit. It does not aim to make RPCs indistinguishable from local calls. A promising scope restriction is to decline responsibility for automatically synchronizing shared mutable state across a boundary. This can still permit components with privately owned state or explicit access to external storage. Remote placement, replication, and migration may each require different obligations.
+Monolift should make these differences explicit. It does not aim to make RPCs indistinguishable from local calls. Mutable application state must be contained within a partition; Monolift will not automatically synchronize it across partitions. Persistent singleton partitions and explicit access to external storage remain in scope. Supporting separate execution does not by itself authorize replication or migration, which need not be solved in the initial formal account.
 
 The formal work should identify a relevant subset of Go semantics and define admissibility and transformation guarantees against it. A complete semantics of Go is not an assumed prerequisite. The connection between the formal model and supported Go programs must nevertheless be explicit, including assumptions about libraries and external services.
 
