@@ -184,10 +184,12 @@ Two failure experiments extend this classification:
 
 Our proofs live in [`BoundaryProofs.lean`](Monolift/BoundaryProofs.lean),
 [`BoundaryIsoProofs.lean`](Monolift/BoundaryIsoProofs.lean),
-[`CutFragment.lean`](Monolift/CutFragment.lean), and
-[`CutFraming.lean`](Monolift/CutFraming.lean), and verify the executable Lean
-code in `Boundary.lean` and GoCore's `stepFn` directly using only standard Lean
-kernel axioms and no unproven assumptions.
+[`CutFragment.lean`](Monolift/CutFragment.lean),
+[`CutFraming.lean`](Monolift/CutFraming.lean),
+[`CutSimHelpers.lean`](Monolift/CutSimHelpers.lean), and
+[`CutPreservation.lean`](Monolift/CutPreservation.lean), and verify the
+executable Lean code in `Boundary.lean` and GoCore's `stepFn` directly using
+only standard Lean kernel axioms and no unproven assumptions.
 
 The proof plan has four layers, each building on the one before it:
 
@@ -205,24 +207,28 @@ The proof plan has four layers, each building on the one before it:
      and direct calls), every execution step inside a cut started from
      `Boundary.onEntry` leaves all non-global caller heap cells unchanged and
      keeps the fresh region closed.
-3. **Stateless preservation** *(next; target landmark)*
-   - Combine layers 1 and 2: because the cut receives equivalent copies and
-     cannot modify caller memory, running an admissible stateless cut through
-     the boundary produces the same caller state and return value as the local
-     reference run.
+3. **Stateless preservation** *(done; target landmark)*
+   - Combines layers 1 and 2 via lockstep simulation over GoCore's `stepFn`:
+     for an admissible global-free sequential cut, running through
+     `copyByValue` takes the exact same steps as the local reference run,
+     leaves every caller heap cell identical after `onReturn`, produces
+     isomorphic return values at cut exit, and returns exact value equality for
+     pointer-free results (such as structs of values and primitives).
+4. **Singletons and failures** *(later)*
    - Extend preservation to persistent singletons (when callers never access
-     the receiver directly) and prove that injected boundary errors only
-     produce error outcomes permitted by the cut signature.
+     the receiver directly), read-only startup globals, and prove that injected
+     boundary errors only produce error outcomes permitted by the cut signature.
 
-Before investing effort in proofs over multiple GoCore execution steps, we need
-to decide what role this formalization should play in the thesis:
+## Open Questions
 
-1. **Formal verification landmark:** prove the target preservation theorem over
-   a restricted sequential GoCore fragment in Lean.
-2. **Executable specification:** treat the GoCore boundary model, the
-   counterexample suite, and the copier invariants as the semantic
-   specification, and shift focus back to Monolift's Go compiler analysis and
-   adaptive deployment controller.
+With the stateless preservation landmark complete, the next choice is where to
+invest effort for the thesis:
+
+1. **Extend the Lean proofs (Layer 4):** prove preservation for persistent
+   singletons, read-only startup globals, and caller-visible failure refinement.
+2. **Connect back to the Go compiler:** test Monolift's static admission rules
+   directly against the GoCore differential oracle and shift focus back to the
+   compiler and adaptive deployment controller.
 
 ## References
 
@@ -230,6 +236,7 @@ to decide what role this formalization should play in the thesis:
 - [`Monolift/Boundary.lean`](Monolift/Boundary.lean): pure copy, singleton, and failure transitions.
 - [`Monolift/BoundaryProofs.lean`](Monolift/BoundaryProofs.lean) and [`Monolift/BoundaryIsoProofs.lean`](Monolift/BoundaryIsoProofs.lean): Layer 1 boundary isolation and graph isomorphism proofs.
 - [`Monolift/CutFragment.lean`](Monolift/CutFragment.lean) and [`Monolift/CutFraming.lean`](Monolift/CutFraming.lean): Layer 2 cut body framing proofs over GoCore's `stepFn`.
+- [`Monolift/CutSimHelpers.lean`](Monolift/CutSimHelpers.lean) and [`Monolift/CutPreservation.lean`](Monolift/CutPreservation.lean): Layer 3 lockstep simulation and stateless cut preservation landmark proofs.
 - [`Monolift/Cut.lean`](Monolift/Cut.lean): GoCore cut driver and JSON observer.
 - [`fixtures_test.go`](fixtures_test.go) and [`testdata/liftability/README.md`](../../testdata/liftability/README.md): executable fixture suite.
 - [Research log](../../docs/research/LOG.md): chronological session history.

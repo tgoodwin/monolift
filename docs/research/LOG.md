@@ -2,6 +2,28 @@
 
 Newest entries come first. The **Current direction** in the newest entry is the starting point for the next session. Entries record decisions and work, not implementation guarantees.
 
+## 2026-12-07 — Session 2 — Layer 3 (Stateless cut preservation) target landmark proved
+
+### Current direction
+
+The target formal landmark (**Layer 3 — Stateless cut preservation**) is complete and kernel-checked in Lean 4 directly over executable `Monolift.Boundary` and GoCore's real `stepFn` (`CutSimHelpers.lean` + `CutPreservation.lean`, zero `sorry`, standard Lean kernel axioms only), alongside the 34-subtest Go differential suite. Layers 1–3 now form a self-contained semantic story for stateless cuts: boundary isolation, cut body framing, lockstep simulation, and exact preservation of caller heaps and pointer-free return values. Next options are committing this landmark checkpoint, extending to Layer 4 (persistent singletons, failure refinement, read-only globals), or evaluating Monolift's Go static compiler rules against the GoCore differential oracle.
+
+### Completed work and verified observations
+
+- **Layer 3A (`experiments/gocore-cut/Monolift/CutSimHelpers.lean`, 3,578 lines)**:
+  - Proved bijective `SimMemo`, `HeapIso`, `EnvIso`, `FrameIso`, `CutConfigIso`, `valueIso_eq_of_pointerFree`, inverse-map symmetry (`memoInv`, `HeapIso.symm`), panic-preserving `ExFwd`, and operation-level isomorphism over GoCore's real `Ops`/`Machine` helpers (`loadLoc`, `writeAt`, `storeLoc`, `Mem.storeThrough`, `Store.alloc`, `allocDecls`, `bindParams`, `loadResults`, all 61 cases of `valueEq`, all 21 `IsSeqStrictOp` heads, `resolveChain`, `storeTarget`, `allocNew`, `enterFrame`).
+- **Layer 3B (`experiments/gocore-cut/Monolift/CutPreservation.lean`, 2,732 lines)**:
+  - **`stepFn_cut_sim`** & **`stepFn_cut_sim_frame`**: single-step lockstep simulation directly over GoCore's `stepFn` (with `contHeadLabel` agreement on outer barriers for labeled `continue`).
+  - **`cutExec_sim`** & **`cutExec_sim_boundary`**: arbitrary `n`-step lockstep simulation over `CutExec` and `stepFnIter`.
+  - **`onEntry_establishes_iso`** & **`onReturn_preserves_results`**: entry/return isomorphism and isolation bridges.
+  - **`stateless_cut_preservation`**: for any global-free sequential cut (`SeqProgram ctx`, `ctx.globals = #[]`, `CleanCutEntry`) whose local execution preserves caller heap cells `< sCaller.heap.size`, the `copyByValue` boundary run executes the exact same `n` steps with `CutConfigIso` at exit, leaves every caller heap cell `< sCaller.heap.size` identical to the local run after `onReturn`, produces bijectively isomorphic return values (`ValueListIso`) at cut exit, and loads post-`onReturn` results whose reachable heap graphs lie strictly in fresh memory (`≥ sBBody.heap.size`).
+  - **`stateless_cut_preservation_eq`**: for any pointer-free return values (`IsPointerFree`, such as `Point`, `int`, `bool`, `string`), proves exact post-`onReturn` result equality (`loadResults ctx sBFinal resultLocs = .ok (resL, trF)`).
+- **Verification**: `lake build Monolift.CutPreservation monolift-cut` passed (`133/133` jobs, 0 errors, 0 warnings); `#print axioms` on all 9 headline theorems confirmed `[propext, Classical.choice, Quot.sound]` only (zero `sorryAx`); uncached `go test -count=1 -v ./experiments/gocore-cut` passed 34/34 subtests in 7.7s.
+
+### Next question
+
+Commit this Layer 3 landmark checkpoint and decide the next thrust: extend the Lean proofs to Layer 4 (persistent singletons, failure refinement, or read-only startup globals), or connect Monolift's static Go compiler admission rules to the GoCore differential oracle?
+
 ## 2026-12-07 — Layer 2 (Cut body framing) proved over GoCore stepFn
 
 ### Current direction
