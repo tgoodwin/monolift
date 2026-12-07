@@ -2,6 +2,104 @@
 
 Newest entries come first. The **Current direction** in the newest entry is the starting point for the next session. Entries record decisions and work, not implementation guarantees.
 
+## 2026-12-06 — Session 4 — Kernel-checked Lean proofs over Monolift.Boundary
+
+### Current direction
+
+The `experiments/gocore-cut` experiment now pairs an executable GoCore differential testbench (`go test -v ./experiments/gocore-cut`, 34/34 subtests) with kernel-checked Lean 4 theorems proved directly over the executable `Monolift.Boundary` definitions (`Monolift/BoundaryProofs.lean`). Next open proof obligation is lifting these single-transition boundary properties (`copyValue` / `onEntry` / `deliverError`) to multi-step preservation over a restricted GoCore fragment (e.g., proving that a disjoint cut running under `copy-by-value` preserves caller-heap cells across its entire execution).
+
+### Completed work and verified observations
+
+- **Kernel-checked Lean proofs**: Added [`experiments/gocore-cut/Monolift/BoundaryProofs.lean`](../../experiments/gocore-cut/Monolift/BoundaryProofs.lean) (registered in `experiments/gocore-cut/lakefile.toml`) proving five theorems directly on the executable `Monolift.Boundary` functions, with zero `sorry` and only standard constructive Lean axioms (`[propext, Quot.sound]` / `[propext]` verified via `#print axioms`):
+  1. `copyValue_preserves_caller_heap`: copying any `GoValue` never modifies any pre-existing heap cell at index `< s.heap.size`.
+  2. `copyValue_disjoint_from_caller`: every heap reference directly inside a copied value targets a newly allocated cell `≥ s.heap.size`, severing aliasing with the caller heap.
+  3. `copyValue_refuses_chan`: channel values always fail closed under boundary copying.
+  4. `copyValue_refuses_closure_when_strict`: closures always fail closed under `ClosurePolicy.refuse`.
+  5. `deliverError_requires_error_channel`: `deliverError` returns `none` whenever the cut function lacks a trailing `error` return slot.
+- **Singleton memo consistency**: Updated `Boundary.bindSingletonReceiver` so subsequent calls (`≥ 1`) record `(oldAddr, remoteAddr)` in `st.memo`, matching invocation `0`.
+- **Verification**: `lake build Monolift.BoundaryProofs monolift-cut` passed (128/128 jobs, 0 errors/warnings), `#print axioms` confirmed zero `sorryAx`/custom axioms, and `go test -v ./experiments/gocore-cut` passed all 34 subtests in 10.7s.
+
+### Next question
+
+Should the next Lean proof strengthen `ValueFresh` to transitive heap-graph disjointness (every cell *reachable* from a copied value lies in `[s.heap.size, st'.store.heap.size)`) and lift it to `onEntry`/`onReturn`, or begin formulating a multi-step frame/preservation theorem over a restricted sequential GoCore fragment?
+
+## 2026-12-06 — Session 3 — Persistent singleton policy, lost-reply retries, and data-graph edge cases
+
+### Current direction
+
+`Monolift/Boundary.lean` now covers the three core boundary shapes from the thesis—stateless copy, persistent stateful singleton, and uncontained shared state—plus caller-visible error delivery and single-invocation lost-request vs. lost-reply faults, verified by 34 Go subtests in `go test -v ./experiments/gocore-cut`. Next step is to prove foundational safety lemmas directly over `Monolift/Boundary.lean` in Lean (starting with caller-heap preservation and fresh-address disjointness for `copyCell`/`copyValue`).
+
+### Completed work and verified observations
+
+- **Persistent singleton and single-invocation fault injection**: Extended [`experiments/gocore-cut/Monolift/Boundary.lean`](../../experiments/gocore-cut/Monolift/Boundary.lean) (still pure, total, no `IO`/`Json`/`partial`) and [`Monolift/Cut.lean`](../../experiments/gocore-cut/Monolift/Cut.lean) with `ReceiverPolicy.singleton`, `GlobalPolicy.isolatePersistent`, `PersistentState`, and `failOnlyInvocation : Option Nat`, adding presets `singleton-copy`, `singleton-error-at-entry-once`, and `singleton-error-at-return-once`.
+- **Singleton containment & retry tests** (`TestSingletonBoundarySemantics` in [`fixtures_test.go`](../../experiments/gocore-cut/fixtures_test.go)):
+  - `singleton-counter/ProbeCounter`: `singleton-copy` preserves `2` across both calls (where stateless `copy-by-value` drops to `1`).
+  - `singleton-counter/ProbeCounterDirectRead` (broken containment) and `shared-global/ProbeIncrement`: both diverge (`1` ordinary vs. `0` `singleton-copy`), mechanically confirming that receiver state alone does not establish safe extraction when callers retain direct access.
+  - `singleton-counter/ProbeCounterRetryOnError`: `singleton-error-at-entry-once` (lost request + retry) returns `1`, while `singleton-error-at-return-once` (lost reply after execution + retry) returns `2`, directly exhibiting non-idempotent duplicate increment on retry.
+- **Data-graph edge cases** (`TestDataGraphEdgeCases`, 4 new fixtures under `testdata/liftability/`):
+  - `slice-aliasing` (`xs[1:3]`): read-only `SumSlice` agrees (`5`), while `BumpSlice` diverges (`99` vs. `2`) with `context-write`.
+  - `map-mutation`: `PutKey` diverges (`42` vs. `1`) with `context-write`.
+  - `returned-pointer`: `MakePtr` is `disjoint` at entry, populates `exit.escapedToContext`, and preserves `42` under `copy-by-value`.
+  - `channel-boundary`: `SendOne` reports shared channel roots on `failure-free` and fails closed with `unsupported` under `copy-by-value`.
+- **Verification**: All native `go run` checks, `lake build monolift-cut` (127 jobs), and `go test -v ./experiments/gocore-cut` (34/34 subtests, 10.5s) passed with zero `unaccountedPreExistingAccesses`.
+- **Minor edge case noted**: In `Boundary.bindSingletonReceiver`, subsequent invocations reuse `remoteAddr` without inserting `(oldAddr, remoteAddr)` into `st.memo`; if a non-receiver argument aliases the receiver on call `≥ 1`, it would be freshly copied rather than aliased to `remoteAddr`.
+
+### Next question
+
+What are the cleanest first Lean theorems to prove directly over `Monolift/Boundary.lean` (e.g., caller-heap preservation for indices `< oldHeap.size` and fresh-address disjointness for copied values), and do we want to address the `bindSingletonReceiver` memo consistency before proving properties over `onEntry`?
+
+## 2026-12-06 — Session 2 — Pure BoundaryModel with copy and failure semantics
+
+### Current direction
+
+Parameterize GoCore execution by a cut `C` and a pure `BoundaryModel` `B` (`Monolift/Boundary.lean`), keeping operational semantics separate from the CLI/JSON driver (`Monolift/Cut.lean`). Use `go test -v ./experiments/gocore-cut` over `testdata/liftability/` to test candidate preservation and failure-refinement claims against concrete counterexamples before attempting Lean proofs over a restricted GoCore fragment.
+
+### Completed work and verified observations
+
+- **Pure boundary semantics**: Added [`experiments/gocore-cut/Monolift/Boundary.lean`](../../experiments/gocore-cut/Monolift/Boundary.lean) with no `IO`, no `Json`, and no `partial def` (total fuel-bounded recursion). Parameterizes transport (`passthrough`, `copyByValue`), global isolation (`shared`, `isolatePerCall`), closure handling (`copyEnvironment`, `refuse`), failure phase (`never`, `atEntry`, `atReturn`), and failure resolution (`halt`, `deliverError`).
+- **Driver integration**: Wired `Boundary.onEntry`, `Boundary.onReturn`, and `Boundary.deliverError` into [`experiments/gocore-cut/Monolift/Cut.lean`](../../experiments/gocore-cut/Monolift/Cut.lean) with CLI presets `failure-free`, `copy-by-value`, `copy-no-closures`, `fail-at-entry`, `fail-at-return`, `error-at-entry`, and `error-at-return`.
+- **Differential and failure test suite**: Expanded [`experiments/gocore-cut/fixtures_test.go`](../../experiments/gocore-cut/fixtures_test.go) (`lake build monolift-cut` passed in 127 jobs; `go test -v ./experiments/gocore-cut` passed 25/25 subtests in 5.3s):
+  - **Copy agreement**: `stateless/Shift` and `nested-cuts/{Shift,ApplyShift,Run}` produce identical `probeResults` under `failure-free` and `copy-by-value`.
+  - **Copy divergence**: `pointer-mutation/Mutate`, `shared-global/Increment`, and `closure-mutation/RunClosure` diverge from `1` to `0`; `singleton-counter/(*Counter).Increment` diverges from `2` to `1` across repeated calls.
+  - **Closure refusal**: `copy-no-closures` fails closed with `status: "unsupported"` on `closure-mutation/RunClosure`.
+  - **Failure semantics**: `nested-cuts/Shift` (no `error` return) fails closed with `status: "no-error-channel"` under `error-at-entry`; `nested-cuts/Run` delivers a Go `error` under `error-at-entry` and `error-at-return` (`ProbeRun` panics with the boundary error, while `ProbeRunHandleError` catches `err != nil` and returns `Point{-1, -1}`).
+
+### Next question
+
+Should we first stress-test `BoundaryModel` with harder fixtures (persistent singleton ownership across calls, slices/maps/returned pointers/channels, lost-reply after singleton mutation), or prove a first Lean theorem directly over `Monolift/Boundary.lean` (e.g., that `copyValue` / `onEntry` preserves context-heap cells and disjointness)?
+
+## 2026-12-06 — Executable GoCore testbench and completed root tracking
+
+### Current direction
+
+Work directly in GoCore's operational semantics rather than designing a custom abstract Liftability Summary IR. Use `testdata/liftability/` as an executable differential testbench for `experiments/gocore-cut/`. Finish root and effect tracking first, then add copy and failure semantics to `BoundaryModel` so ordinary runs and cut runs can be compared directly on concrete fixtures.
+
+### Agreed direction changes
+
+- **Parked custom summary IR**: The user questioned whether proving properties over a lossy intermediate summary fed by unverified Go SSA yields real safety guarantees. Focusing directly on GoCore operational semantics revises the abstract-summary track in [2026-11-29 Session 5](#2026-11-29--session-5--liftability-summaries-in-relation-to-golean-and-gooseperennial) and the conservative-summary framing in [2026-11-30 Session 5](#2026-11-30--session-5--unified-cut-roots-and-an-advisor-facing-conceptual-account).
+- **Test-first harness workflow**: Adopted `testdata/liftability/` as the concrete test suite for `experiments/gocore-cut/` so root tracking and upcoming boundary behaviors (copy and failure semantics) are validated against expected observations rather than ad-hoc code changes.
+
+### Completed work and verified observations
+
+- **Fixed Go vendoring conflict**: Moved `vendor/golean/` to `third_party/golean/` and updated `experiments/gocore-cut/{lakefile.toml,lake-manifest.json,README.md}` so `go list`/`go run` work without `-mod=mod` while `lake build monolift-cut` stays green.
+- **Completed root and multi-invocation tracking**:
+  - [Footprint.lean](../../experiments/gocore-cut/Monolift/Footprint.lean) now normalizes field and index locations to base heap cells (`locBaseLoc`), discovers globals interprocedurally over the GoCore AST (`cutGlobalRoots` vs. `contextGlobalRoots`, plus runtime closure callees and explicit `hasDynamicCallee` flags), extracts values from continuation frames and other goroutines (`otherThreadRoots`), captures pre-entry (`atPreEntry`) and exit (`atExit`, `escapedToContext`) snapshots, and checks an `unaccountedPreExistingAccesses` soundness tripwire.
+  - [Cut.lean](../../experiments/gocore-cut/Monolift/Cut.lean) adds `--list-funcs`, tracks call depth and repeated invocations (`invocations`, `entryCount`), and emits the entry probe's final return value (`probeResults`).
+- **Executable fixture suite**: Added `Probe...()` entry functions to `stateless`, `shared-global`, `singleton-counter`, and `nested-cuts`, added [`testdata/liftability/closure-mutation/main.go`](../../testdata/liftability/closure-mutation/main.go) and [`testdata/liftability/unmodeled-io/main.go`](../../testdata/liftability/unmodeled-io/main.go), and added [`experiments/gocore-cut/fixtures_test.go`](../../experiments/gocore-cut/fixtures_test.go) (`go test -v ./experiments/gocore-cut`).
+- **Verified results** (`lake build monolift-cut` + `go test -v ./experiments/gocore-cut`, all native `go run` checks passing):
+  - `stateless` / `Shift`: `disjoint`, 1 entry, `ProbeShift` returns `{3, 7}`.
+  - `pointer-mutation` / `Mutate`: `context-write`, 1 entry, `ProbeMutate` returns `1`.
+  - `shared-global` / `Increment`: `context-write` (`overlap` on `fail-at-entry`), global `count` detected in both `cutGlobalNames` and `contextGlobalNames`, `ProbeIncrement` returns `1`.
+  - `closure-mutation` / `RunClosure`: `context-write`, captured `count` detected via `valueRoots` with `cutHasDynamicCallee: true`, `ProbeClosure` returns `1`.
+  - `singleton-counter` / `(*Counter).Increment`: `context-write`, 2 invocations (`entryCount: 2`), `c.n` field accesses normalized to the receiver base cell, `ProbeCounter` returns `2`.
+  - `nested-cuts` / `Shift`, `ApplyShift`, `Run`: `disjoint`, 1 entry each, `ProbeRun` returns `{3, 7}`.
+  - `unmodeled-io` / `LogAndShift`: fails closed with `status: "unsupported"` on `fmt.Println`.
+  - All passing runs reported `unaccountedPreExistingAccesses: []`.
+
+### Next question
+
+How should `BoundaryModel` in `Cut.lean` implement copy semantics (deep-copying argument and result graphs across the cut) and failure semantics (caller-visible error delivery vs. unhandleable failures) so ordinary-vs-cut runs on `testdata/liftability/` expose exact agreement and divergence?
+
 ## 2026-11-30 — Session 5 — Unified cut roots and an advisor-facing conceptual account
 
 ### Current direction

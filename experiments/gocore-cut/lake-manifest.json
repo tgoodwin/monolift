@@ -6,7 +6,7 @@
    "name": "GoLean",
    "manifestFile": "lake-manifest.json",
    "inherited": false,
-   "dir": "../../vendor/golean",
+   "dir": "../../third_party/golean",
    "copy": false,
    "configFile": "lakefile.toml"}],
  "name": "MonoliftCut",

@@ -1,61 +1,78 @@
 # GoCore cut experiment
 
 This is Monolift-owned experiment infrastructure around the vendored GoLean
-source. The GoLean checkout under `vendor/golean` remains an upstream
+source. The GoLean checkout under `third_party/golean` remains an upstream
 dependency; Monolift-specific cut observation code lives here.
 
-The experiment compares ordinary execution with execution observed at a
-selected GoCore function identity. It records selected entry and completed
-return events, plus a dynamic heap-footprint snapshot at entry and the
-selected activation's memory accesses. It does not yet model boundary failure,
-value transport, continuation replacement, or a separate service lifetime.
+For a guided map of the concepts and their current status, see
+[`CONCEPTS.md`](CONCEPTS.md).
+
+The experiment compares ordinary execution with execution under a configurable
+`BoundaryModel` at a selected GoCore function or method identity. It records
+per-invocation entry and return events, cut-versus-context heap reachability
+(including interprocedural globals, closures, and other goroutines), memory
+accesses, exit escapes, and the entry probe's final return value.
 
 ## Build
 
 ```sh
 cd experiments/gocore-cut
-lake build monolift-cut
+lake build Monolift.BoundaryProofs monolift-cut
 ```
 
-The local Lake project uses the pinned GoLean source at `../../vendor/golean`.
+The local Lake project uses the pinned GoLean source at `../../third_party/golean`.
 
 ## Run
 
 ```sh
+# Inspect available GoCore FuncIds and globals on a wire file
+.lake/build/bin/monolift-cut run-with-cut \
+  --input /path/to/wire.json \
+  --list-funcs
+
+# Execute a Probe entry function with a cut and boundary model
 .lake/build/bin/monolift-cut run-with-cut \
   --input /path/to/wire.json \
   --function ProbeRun \
   --cut Shift \
-  --boundary failure-free
+  --boundary copy-by-value
 ```
 
-The command emits JSON entry and return events followed by a cut-result record.
-Entry events include the GoCore argument values and return events include the
-values loaded from the selected frame's result locations. The result's
-`footprint` object reports `callerReachable`, `cutReachable`, explicit
-`transferRoots` for result slots, their non-transfer `overlap`, and the
-`reads`, `writes`, and `writesOutsideTransfer` recorded by GoCore's memory-event
-labels during the selected activation. This is a dynamic separation-style
-observation, not a proof for all executions and not a comparison of complete
-heaps. Values are rendered with GoLean's diagnostic representation for now;
-this is not yet a stable wire-level value format. The selected cut is a GoCore
-`FuncId`, not yet a source call-site selector.
+The command emits JSON entry, return, and boundary-failure events followed by a
+final result record containing `status`, `entryCount`, `probeResults`,
+`invocations`, and `footprint` (`cutRoots`, `cutGlobalNames`, `contextRoots`,
+`contextGlobalNames`, `shared`, `reads`, `writes`, `writesIntoContext`, `exit`,
+and the `unaccountedPreExistingAccesses` soundness check). Values are rendered
+with GoLean's diagnostic `Repr` format.
 
-`BoundaryModel` supports three explicit modes:
+`--boundary` supports:
 
-- `failure-free` records ordinary entry and return behavior.
-- `fail-at-entry` records the selected arguments and then stops with a
-  synthetic boundary-failure event before executing the selected function.
-- `fail-at-return` records the selected result values and then stops with a
-  synthetic boundary-failure event before the caller resumes.
+- `failure-free`: ordinary passthrough execution with observation only.
+- `copy-by-value`: deep-copies argument/result graphs (and closure captures)
+  and isolates globals per call; channels fail closed with `unsupported`.
+- `copy-no-closures`: same as `copy-by-value`, additionally refusing closures.
+- `singleton-copy`: persists a remote copy of the receiver and remote globals
+  across repeated invocations while isolating the caller heap.
+- `fail-at-entry` / `fail-at-return`: halts the harness at entry or return with
+  `"resolution": "unresolved"`.
+- `error-at-entry` / `error-at-return`: delivers a Go `error` return value if
+  the cut signature has a trailing `error` result, or fails closed with
+  `no-error-channel`.
+- `singleton-error-at-entry-once` / `singleton-error-at-return-once`: injects a
+  single caller-visible boundary error on invocation `0` under `singleton-copy`
+  to compare lost-request versus lost-reply retry behavior.
 
-These failure modes produce a stable harness-level result with
-`"resolution": "unresolved"`. That means the experiment has not established
-how the caller observes the failure. It does not mean that the caller hangs.
+## Test
+
+After building `monolift-cut`, run the `testdata/liftability/` fixture suite from the repository root:
+
+```sh
+go test -v ./experiments/gocore-cut
+```
 
 ## Provenance
 
 GoLean is vendored at commit
 `d103936c56b19c77b9e5aa205ddcd98d721e233d` from
-https://github.com/OathTech/golean. See `vendor/golean/LICENSE` and
-`vendor/golean/THIRD_PARTY_NOTICES.md`.
+https://github.com/OathTech/golean. See `third_party/golean/LICENSE` and
+`third_party/golean/THIRD_PARTY_NOTICES.md`.

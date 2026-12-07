@@ -13,6 +13,14 @@ func readCount() uint64 {
 	return count
 }
 
+func ProbeIncrement() uint64 {
+	_ = readCount()
+	if err := Increment(); err != nil {
+		panic(err)
+	}
+	return readCount()
+}
+
 func main() {
 	before := readCount()
 	if err := Increment(); err != nil {

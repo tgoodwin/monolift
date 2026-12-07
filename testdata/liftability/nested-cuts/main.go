@@ -19,6 +19,22 @@ func Run(point Point) (Point, error) {
 	return ApplyShift(point), nil
 }
 
+func ProbeRun() Point {
+	result, err := Run(Point{X: 2, Y: 7})
+	if err != nil {
+		panic(err)
+	}
+	return result
+}
+
+func ProbeRunHandleError() Point {
+	result, err := Run(Point{X: 2, Y: 7})
+	if err != nil {
+		return Point{X: -1, Y: -1}
+	}
+	return result
+}
+
 func main() {
 	input := Point{X: 2, Y: 7}
 	result, err := Run(input)

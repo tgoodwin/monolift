@@ -1,153 +1,238 @@
-# GoCore cut experiment concepts
+# Semantic Boundaries for Go Cuts
 
-This document describes the concepts and analysis goals of the GoCore cut
-experiment. Implementation status and limitations are recorded in the
-[research log](../../docs/research/LOG.md).
+This document describes the concepts, current results, and open questions of
+Monolift's GoCore cut experiment. Chronological decisions and session notes
+live in the [research log](../../docs/research/LOG.md).
 
-## The experiment
+## Background
 
-This research uses GoCore's executable abstract machine to explore the semantic
-implications of introducing a deployment boundary within a Go program. Small Go
-programs give us concrete cases in which to examine arguments, results, shared
-state, and effects.
+Monolift splits a Go monolith into separately deployable components and lets an
+adaptive controller choose placements at runtime. Dividing a program requires
+two concepts:
 
-The experiment brings together three things:
+- A **cut `C`** is *where* execution splits: a function or method call
+  interface separating an extracted operation (and its callees) from the
+  surrounding caller.
+- A **network boundary** is the deployment seam placed at `C`, where calls cross
+  process boundaries, arguments and results are copied, memory is isolated, and
+  remote calls can fail.
 
-- a **program and concrete run**, providing the behavior to examine;
-- a **cut**, selecting a code region's interaction with the surrounding program;
-- a **boundary model**, describing the behavior we want to explore at that cut
-  (e.g., what if this cut was a _network_ boundary?).
+To study the semantic implications of inserting network boundaries, we
+formalize their behavior as a configurable **boundary model `B`** inside
+**GoLean**'s **GoCore** abstract machine, an executable operational semantics
+for Go written in Lean 4. Before Monolift extracts code across a cut, it needs
+an answer to one question:
 
-Observations from those runs can help us develop candidate static analyses and
-expose counterexamples to proposed boundary rules.
+> When does executing a Go program with boundary model `B` at cut `C` preserve
+> the behavior of ordinary local execution, or fail only in ways the caller can
+> handle?
 
-## Cuts
+## Overview
 
-A **cut** selects where we study an operation's interaction with the surrounding
-program. We want to understand what enters the operation, what it can access
-or change, and what the caller observes when it returns. The analysis includes
-the operation's callees and their state dependencies.
+This document walks through the semantic model, our experimental results, and
+our current proofs:
 
-For example, selecting the call
-[`Mutate(&value)`](../../testdata/liftability/pointer-mutation/main.go#L11)
-raises a question about the caller's memory: the operation receives access to a
-location that the caller can also reach. Selecting the value call
-[`Shift`](../../testdata/liftability/nested-cuts/main.go#L16) gives us a simpler
-case to compare against it.
+1. **Motivating Examples:** three small Go functions illustrating stateless,
+   shared state, and contained singleton cuts.
+2. **Local and Boundary Execution** *(implemented and tested)*: running each
+   program locally and through a boundary model `B` in GoCore to compare caller
+   observations via differential testing.
+3. **Cut Reachability and Effects** *(implemented and tested)*: identifying
+   heap locations reachable from both sides of a cut to explain why runs agree
+   or diverge.
+4. **Boundary Models and Empirical Results** *(implemented; 11 fixtures, 34
+   tests)*: configurable copy, global isolation, persistent singleton, closure,
+   and failure policies tested across canonical Go cases.
+5. **Formal Proofs** *(in progress)*: Lean 4 invariants verified directly on
+   the boundary copier, plus the target preservation theorem for full cut
+   execution.
 
-## Boundary models
+## Motivating Examples
 
-A **boundary model** specifies how arguments and results cross a cut, how state
-is made available to the operation, and which outcomes the caller can observe.
-It provides the assumptions under which we assess whether introducing the
-boundary preserves the program's behavior.
+Three small Go functions capture the main cases Monolift must distinguish:
 
-For a network boundary, these questions include copying and reconstructing
-values, assigning ownership of mutable state, preserving external-resource
-access, and defining failure and retry behavior. State retained between calls
-also introduces requirements on service lifetime and initialization.
+```go
+// 1. Stateless value operation: copying inputs and outputs preserves behavior.
+func Shift(point Point) (Point, error) {
+    return Point{X: point.X + 1, Y: point.Y}, nil
+}
 
-## Analyses we want to explore
+// 2. Shared mutable state: copying the pointer severs the caller's update.
+func Mutate(value *int) { *value++ }
 
-The goal is an interprocedural reachability and effect analysis: account for
-state accessible to the operation and its callees, identify reads and writes,
-and determine how those accesses interact with the surrounding program.
-
-| Question | Analysis goal |
-| --- | --- |
-| What state can both sides of the cut reach? | Find reachable memory and aliases through arguments, receivers, closure captures, globals, and callees. |
-| How does the operation use that state? | Determine read/write footprints, including mutations of captured or indirectly referenced state. |
-| What must cross the boundary? | Identify argument and result graphs, alias relationships, and reconstruction requirements under the boundary model. |
-| What behavior must be preserved? | Compare results, state changes, synchronization, ordering, and external effects. |
-| What can the caller conclude after a failure? | Relate caller-visible outcomes to possible execution and effects, including repeated execution. |
-
-## Exploring those questions with GoCore
-
-GoCore exposes machine configurations, heap locations, and memory-access events.
-We can use these to study reachability and effects during execution, then
-compare ordinary execution with execution under a proposed boundary model.
-
-```text
-Go fixture
-  -> nativefrontend (translates Go source into GoLean wire format)
-  -> GoLean wire
-  -> GoCore execution of the selected entry function (GoLean's frontend omits main)
-  -> observations at the selected cut
-  -> reachability and effect analysis
+// 3. Contained stateful singleton: fails under stateless copy,
+//    succeeds when one remote receiver persists across calls and callers
+//    never read `c.n` directly.
+func (c *Counter) Increment() (uint64, error) {
+    c.n++
+    return c.n, nil
+}
 ```
 
-### Examining shared reachability
+## Local and Boundary Execution
 
-A **root** is a starting memory location for following references through the
-heap. We want to examine two sets of roots:
+A cut `C` is safe to extract under boundary model `B` when running the program
+through `B` satisfies two criteria relative to ordinary local execution:
 
-- **Cut roots**: locations available to the selected operation through its
-  arguments, receiver, closure captures, and globals used by it or its callees.
-- **Context roots**: locations available to the surrounding program, including
-  its local state, globals, and other goroutines.
+- **Behavioral preservation (when `B` injects no failures):** the caller
+  observes the same return values, state updates, and termination outcome
+  (normal return or panic) as in a local run. In shorthand,
+  `Obs(⟦P⟧_{C, B}) = Obs(⟦P⟧)`.
+- **Failure refinement (when `B` injects a fault at entry or return):** every
+  caller observation either matches the local run or produces an explicit error
+  value permitted by `C`'s signature.
 
-Following references from each set gives the reachable memory on each side:
+To test whether a cut meets these criteria, we run a Go program `P` twice inside
+GoCore and compare the caller's observations:
+
+1. **Reference run (`⟦P⟧`):** ordinary local Go execution.
+2. **Boundary run (`⟦P⟧_{C, B}`):** the same program with boundary model `B`
+   intercepting calls and returns at cut `C`.
+
+Monolift's compiler must decide whether a cut is admissible statically, without
+executing the program on every input. Comparing `⟦P⟧` and `⟦P⟧_{C, B}` across
+small fixtures gives us **differential testing** between local and boundary
+semantics. Any candidate static admission rule that accepts a cut whose local
+and boundary runs diverge in GoCore is immediately exposed as unsound.
+
+## Cut Reachability and Effects
+
+Across a network boundary, arguments and results are serialized into a
+separate address space, so the callee receives fresh copies of its inputs.
+Mutating memory reachable only from the cut cannot affect the caller. Local
+and boundary runs diverge when a heap location is reachable from both the cut
+and the surrounding caller and execution mutates it, as when `Mutate(&value)`
+updates its deserialized copy while the caller's cell stays unchanged.
+
+To locate these shared dependencies automatically,
+[`Footprint.lean`](Monolift/Footprint.lean) computes heap reachability from two
+sets of roots at cut entry:
+
+- **Cut roots:** the operation's parameters, receiver, captured closure
+  variables, and any package globals referenced by the cut or its callees.
+- **Context roots:** the caller's suspended stack frames, all other live
+  goroutines, and package globals referenced by surrounding code outside the
+  cut.
 
 ```text
-cut roots     --reachability--> cutReachable
-context roots --reachability--> contextReachable
+cut roots     --heap traversal--> cutReachable
+context roots --heap traversal--> contextReachable
 
-shared = cutReachable ∩ contextReachable
+shared = cutReachable ∩ contextReachable   (excluding the cut's return slots)
 ```
 
-The selected activation's local bindings contribute to the cut roots alongside
-the other sources above. Roots and reachable sets evolve as execution allocates
-memory, changes references, or acquires references through calls or communication.
+Computing `shared` identifies which heap objects could cause local and boundary
+runs to diverge. During execution, the observer also records reads and writes
+and checks whether the cut modifies any location in `contextReachable` outside
+its return slots:
 
-Shared reachability identifies potential interaction. Read/write effects and
-the boundary's ownership rules determine how that interaction must be preserved.
+- When `shared` is empty and no unserializable values or unresolved indirect
+  calls cross the cut, serializing inputs and outputs preserves caller state.
+- When the cut writes to a location in `contextReachable`, stateless copying
+  breaks caller behavior. The cut then requires either a persistent singleton
+  service (if callers never access that object directly) or refactoring.
 
-TODO: specify complete root discovery and tracking as execution progresses.
+## Boundary Models
 
-### Examining reads and mutations
+[`Boundary.lean`](Monolift/Boundary.lean) defines network boundary behavior as
+pure Lean functions over GoCore machine states, so the exact same code both
+executes in tests and serves as the subject of formal proofs.
 
-For each operation, we want to determine which locations it and its callees
-read or write, which remain accessible to the context, and which escape through
-results or retained references.
+A `BoundaryModel` configures five independent behaviors at a cut:
 
-For [`Shift`](../../testdata/liftability/nested-cuts/main.go#L10), the question is
-whether the result depends only on the supplied value and whether its execution
-changes any state observable by the context.
+- **Transport (`passthrough` or `copyByValue`):** either pass arguments and
+  results directly in shared memory, or serialize them into fresh copies in an
+  isolated address space. Channels are refused because they cannot be copied
+  across a network.
+- **Globals (`shared`, `isolatePerCall`, or `isolatePersistent`):** either
+  share package globals with the caller, give each cut call its own isolated
+  copy, or keep one persistent remote copy across calls while leaving the
+  caller's globals untouched.
+- **Receiver (`perCall` or `singleton`):** either copy a method's receiver on
+  every call, or copy it once into a persistent remote object that serves all
+  later calls while leaving the caller's copy untouched.
+- **Closures (`copyEnvironment` or `refuse`):** either copy a closure's
+  captured variables across the cut, or refuse closures outright under a strict
+  RPC policy.
+- **Failures (`never`, `atEntry`, or `atReturn`):** inject no failures, halt at
+  entry or return, or return a Go `error` (on every call or a single call).
+  Cuts with no `error` return value refuse explicitly.
 
-For [`Mutate`](../../testdata/liftability/pointer-mutation/main.go#L5), a write
-through the supplied pointer updates caller-visible state. A boundary that
-copies the pointed-to value must account for that update.
+## Empirical Results
 
-A closure presents the same question through a captured reference. If it
-increments a captured counter, we need to know who else can observe that
-counter and how the boundary preserves its sharing. State owned by a singleton
-service can support mutations under an appropriate lifetime and ownership
-contract.
+Running `go test -v ./experiments/gocore-cut` executes all 11 Go fixtures
+(34 subtests) through GoCore and separates cuts into three operational classes:
 
-### Arguments, results, and retained state
+| Class | Examples | Stateless copy | Singleton copy | Outcome |
+| --- | --- | --- | --- | --- |
+| **Stateless or isolated** | `Shift`, `nested-cuts`, `MakePtr` (returned pointer), `SumSlice` (reading a subslice) | **Agrees** | **Agrees** | Value operations, subslice reads, and newly allocated returned pointers preserve caller observations across copying. |
+| **Contained singleton** | `(*Counter).Increment` called twice with no direct field reads | **Diverges** (`2` vs. `1`) | **Agrees** (`2` vs. `2`) | Retained state breaks under stateless copy and succeeds when the receiver persists remotely and callers access it only through the cut. |
+| **Shared state or unserializable** | `Mutate(*int)`, shared global `count`, captured closure `count`, direct `counter.n` read, subslice write, map write, `chan int`, unmodeled `fmt.Println` | **Diverges** or **refused** | **Diverges** or **refused** | Any mutation visible to the caller outside the cut breaks isolation. Channels, strict closures, and unmodeled I/O refuse explicitly. |
 
-The boundary model determines how argument and result object graphs are copied
-or reconstructed, which alias relationships matter, and where state retained
-between calls belongs. Reachability and escape information help identify these
-requirements, including state reachable through returned pointers or closures.
+Two failure experiments extend this classification:
 
-TODO: define the transfer and reconstruction model and its preservation obligations.
+1. **Error channels:** On `nested-cuts`, injecting an entry error into
+   `Run(Point) (Point, error)` lets the caller catch and handle `err != nil`.
+   Injecting the same error into `Shift(Point) Point` fails with an explicit
+   refusal because `Shift` declares no error return.
+2. **Lost requests versus lost replies:** When a caller retries
+   `(*Counter).Increment` once after receiving an error, a lost request before
+   execution returns `1`, while a lost reply after execution returns `2`. The
+   model exhibits the duplicate increment that retry logic must guard against.
 
-### From executions to static analyses
+## Formal Proofs
 
-A concrete GoCore run supplies a trace of accesses and observations for its
-inputs and execution path. These runs can expose counterexamples and serve as
-test cases for an analysis.
+### Current Proofs
 
-A static analysis for admission must conservatively account for the behaviors
-allowed by its assumptions, including indirect calls and state dependencies.
-Unresolved dependencies need an explicit unknown result.
+[`BoundaryProofs.lean`](Monolift/BoundaryProofs.lean) verifies properties
+directly on the executable functions in `Boundary.lean` using only standard
+Lean kernel axioms and no unproven assumptions:
 
-TODO: connect GoCore observations to conservative summaries and boundary checks.
+- **Two inductive invariants of the value copier (`copyCell` and `copyValue`):**
+  1. *Caller heap preservation:* copying any value graph leaves every existing
+     heap cell at index `< s.heap.size` unchanged.
+  2. *Reference freshness:* every heap reference directly inside a copied value
+     targets a newly allocated cell at index `≥ s.heap.size`, severing aliasing
+     with the caller heap.
+- **Three explicit refusal guards:** channels always refuse under copying,
+  closures always refuse under `ClosurePolicy.refuse`, and `deliverError`
+  always returns `none` when a cut lacks a trailing `error` return.
 
-## Experiment references
+### Next Landmark
 
-- [`README.md`](README.md): harness controls, build and run instructions.
-- [`Cut.lean`](Monolift/Cut.lean): cut observation and boundary controls.
-- [`Footprint.lean`](Monolift/Footprint.lean): experimental root and access collection.
-- [Research log](../../docs/research/LOG.md): implementation details and open questions.
+The current proofs cover single boundary transitions in isolation. The next
+formal landmark is one preservation theorem spanning full execution of a
+restricted sequential GoCore fragment:
+
+> **Target theorem (cut preservation):** For a restricted sequential GoCore
+> fragment, if a cut `C` satisfies admissibility condition `A` (disjoint roots,
+> no shared globals, no channels, and no unmodeled effects), then executing `P`
+> under `copyByValue` preserves the caller heap and produces the same result as
+> ordinary local execution `⟦P⟧`.
+
+Together, `Boundary.lean`, the counterexample suite, and one proved
+preservation theorem form a complete semantic story: an executable boundary
+definition, an admissibility rule, a proof that satisfying the rule implies
+preservation, and concrete counterexamples showing why each premise matters.
+
+## Open Questions
+
+Before investing effort in proofs over multiple GoCore execution steps, we need
+to decide what role this formalization should play in the thesis:
+
+1. **Formal verification landmark:** prove the target preservation theorem over
+   a restricted sequential GoCore fragment in Lean.
+2. **Executable specification:** treat the GoCore boundary model, the
+   counterexample suite, and the copier invariants as the semantic
+   specification, and shift focus back to Monolift's Go compiler analysis and
+   adaptive deployment controller.
+
+## References
+
+- [`README.md`](README.md): build commands, CLI flags, JSON schema, and `go test` usage.
+- [`Monolift/Boundary.lean`](Monolift/Boundary.lean): pure copy, singleton, and failure transitions.
+- [`Monolift/BoundaryProofs.lean`](Monolift/BoundaryProofs.lean): Lean proofs over `Boundary.lean`.
+- [`Monolift/Footprint.lean`](Monolift/Footprint.lean): root discovery, reachability, and access tracking.
+- [`Monolift/Cut.lean`](Monolift/Cut.lean): GoCore cut driver and JSON observer.
+- [`fixtures_test.go`](fixtures_test.go) and [`testdata/liftability/README.md`](../../testdata/liftability/README.md): executable fixture suite.
+- [Research log](../../docs/research/LOG.md): chronological session history.
