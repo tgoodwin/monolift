@@ -2,6 +2,26 @@
 
 Newest entries come first. The **Current direction** in the newest entry is the starting point for the next session. Entries record decisions and work, not implementation guarantees.
 
+## 2026-12-07 — Layer 2 (Cut body framing) proved over GoCore stepFn
+
+### Current direction
+
+Layers 1 and 2 of the proof plan (**Boundary isolation** and **Cut body framing**) are now complete and kernel-checked in Lean 4 directly over executable `Monolift.Boundary` and GoCore's real `stepFn` (zero `sorry`, standard kernel axioms only). Next step is **Layer 3 (Stateless preservation)**—the target landmark—combining Layer 1's graph isomorphism (`copyValue_isomorphic`) and Layer 2's cut body framing (`cutExec_frame`) into a lockstep simulation theorem showing that admissible global-free sequential cuts produce identical caller heaps and isomorphic return values under `copyByValue` versus local execution.
+
+### Completed work and verified observations
+
+- **Layer 2 modules added** (`experiments/gocore-cut/lakefile.toml` updated):
+  - [`experiments/gocore-cut/Monolift/CutFragment.lean`](../../experiments/gocore-cut/Monolift/CutFragment.lean): defines the global-free sequential GoCore fragment (`IsSeqExpr`, `IsSeqAssignee`, `IsSeqStmt`, `SeqProgram`, `IsSeqFrame`, `IsSeqInnerCont`, `SeqCutConfig`, `AtCutExit`) covering locals, arithmetic/comparisons/booleans, structs & pointers, `assign`/`assignMany`, `allocNew`, blocks, `if`/`while`/loops/labels, `return`, and direct `.call`, plus freshness preservation lemmas over GoCore's real `Ops`/`Machine` helpers (`defaultValue`, `normalizeValueForTy`, `loadLoc`, `storeLoc`, `Store.alloc`, `allocDecls`, `bindParams`, `resolveChain`, `storeTarget.plan`, `applyStrictOp`, `applyStmtOp.plan`, `enterFrame`).
+  - [`experiments/gocore-cut/Monolift/CutFraming.lean`](../../experiments/gocore-cut/Monolift/CutFraming.lean): proves three main theorems directly over GoCore's executable `stepFn`:
+    1. **`stepFn_cut_frame`**: every single GoCore step inside `SeqCutConfig` preserves all caller heap cells `< baseSize`, keeps `[baseSize, s'.heap.size)` closed, and either stays in `SeqCutConfig` or reaches `AtCutExit`.
+    2. **`cutExec_frame`**: arbitrary `n`-step execution (`CutExec`) inside the cut body preserves all caller heap cells `< baseSize` and keeps the fresh region closed.
+    3. **`onEntry_then_body_frame`**: connects Layer 1 (`Boundary.onEntry` under `copyByValue`) directly into `cutExec_frame`, proving every non-global caller heap cell `< sBeforeEntry.heap.size` is unchanged across entry isolation and whole-body execution.
+- **Verification**: `lake build Monolift.CutFragment Monolift.CutFraming monolift-cut` passed (`130/130` jobs, 0 errors, 0 warnings), `#print axioms` confirmed standard Lean kernel axioms only (`[propext, Classical.choice, Quot.sound]`, zero `sorryAx`), and uncached `go test -count=1 -v ./experiments/gocore-cut` passed all 34/34 subtests.
+
+### Next question
+
+How should we structure Layer 3 (**Stateless preservation**—the target landmark) cleanly on top of `CutFraming.lean` and `BoundaryIsoProofs.lean`: prove a single-step `stepFn` simulation lemma under `HeapIso`/`ConfigIso` over the same `SeqProgram` fragment, lift it by induction over `CutExec`, and compose with `onEntry` and `onReturn`?
+
 ## 2026-12-06 — Session 6 — Layer 1 (Boundary isolation) proofs completed
 
 ### Current direction

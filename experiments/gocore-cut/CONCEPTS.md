@@ -182,9 +182,11 @@ Two failure experiments extend this classification:
 
 ## Formal Proofs
 
-Our proofs live in [`BoundaryProofs.lean`](Monolift/BoundaryProofs.lean) and
-[`BoundaryIsoProofs.lean`](Monolift/BoundaryIsoProofs.lean) and verify the
-executable Lean code in `Boundary.lean` directly, using only standard Lean
+Our proofs live in [`BoundaryProofs.lean`](Monolift/BoundaryProofs.lean),
+[`BoundaryIsoProofs.lean`](Monolift/BoundaryIsoProofs.lean),
+[`CutFragment.lean`](Monolift/CutFragment.lean), and
+[`CutFraming.lean`](Monolift/CutFraming.lean), and verify the executable Lean
+code in `Boundary.lean` and GoCore's `stepFn` directly using only standard Lean
 kernel axioms and no unproven assumptions.
 
 The proof plan has four layers, each building on the one before it:
@@ -197,16 +199,17 @@ The proof plan has four layers, each building on the one before it:
      structure of the originals, including shared internal aliases and cycles.
    - Unsupported forms (channels, strict closures, and missing error returns)
      always refuse explicitly.
-2. **Cut body framing** *(next)*
-   - For a small sequential subset of GoCore, prove that once a cut starts with
-     isolated copies and touches no globals, executing its body never modifies
-     caller memory.
-3. **Stateless preservation** *(target landmark)*
+2. **Cut body framing** *(done)*
+   - For a global-free sequential subset of GoCore (covering locals, arithmetic,
+     comparisons, structs, pointers, assignments, allocations, loops, branches,
+     and direct calls), every execution step inside a cut started from
+     `Boundary.onEntry` leaves all non-global caller heap cells unchanged and
+     keeps the fresh region closed.
+3. **Stateless preservation** *(next; target landmark)*
    - Combine layers 1 and 2: because the cut receives equivalent copies and
      cannot modify caller memory, running an admissible stateless cut through
      the boundary produces the same caller state and return value as the local
      reference run.
-4. **Singletons and failures** *(later)*
    - Extend preservation to persistent singletons (when callers never access
      the receiver directly) and prove that injected boundary errors only
      produce error outcomes permitted by the cut signature.
@@ -225,8 +228,8 @@ to decide what role this formalization should play in the thesis:
 
 - [`README.md`](README.md): build commands, CLI flags, JSON schema, and `go test` usage.
 - [`Monolift/Boundary.lean`](Monolift/Boundary.lean): pure copy, singleton, and failure transitions.
-- [`Monolift/BoundaryProofs.lean`](Monolift/BoundaryProofs.lean) and [`Monolift/BoundaryIsoProofs.lean`](Monolift/BoundaryIsoProofs.lean): Lean proofs over `Boundary.lean`.
-- [`Monolift/Footprint.lean`](Monolift/Footprint.lean): root discovery, reachability, and access tracking.
+- [`Monolift/BoundaryProofs.lean`](Monolift/BoundaryProofs.lean) and [`Monolift/BoundaryIsoProofs.lean`](Monolift/BoundaryIsoProofs.lean): Layer 1 boundary isolation and graph isomorphism proofs.
+- [`Monolift/CutFragment.lean`](Monolift/CutFragment.lean) and [`Monolift/CutFraming.lean`](Monolift/CutFraming.lean): Layer 2 cut body framing proofs over GoCore's `stepFn`.
 - [`Monolift/Cut.lean`](Monolift/Cut.lean): GoCore cut driver and JSON observer.
 - [`fixtures_test.go`](fixtures_test.go) and [`testdata/liftability/README.md`](../../testdata/liftability/README.md): executable fixture suite.
 - [Research log](../../docs/research/LOG.md): chronological session history.
