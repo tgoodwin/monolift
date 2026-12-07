@@ -307,7 +307,7 @@ def copyMapEntries (fuel : Nat) (closures : ClosurePolicy) (st : CopyState) :
 
 end
 
-private def copyCellInPlace (closures : ClosurePolicy) (st : CopyState) (loc : Loc) :
+def copyCellInPlace (closures : ClosurePolicy) (st : CopyState) (loc : Loc) :
     Except Stop CopyState := do
   let baseAddr := Footprint.locBaseAddr loc
   match Heap.lookup st.store.heap (.base baseAddr) with
@@ -317,14 +317,14 @@ private def copyCellInPlace (closures : ClosurePolicy) (st : CopyState) (loc : L
       .ok { st' with store := s' }
   | _ => .ok st
 
-private def copyCellsInPlace (closures : ClosurePolicy) (st : CopyState) :
+def copyCellsInPlace (closures : ClosurePolicy) (st : CopyState) :
     List Loc → Except Stop CopyState
   | [] => .ok st
   | loc :: rest => do
       let st' ← copyCellInPlace closures st loc
       copyCellsInPlace closures st' rest
 
-private def snapshotGlobalsAux (heap : Heap) : Nat → Nat → List (Nat × HeapCell)
+def snapshotGlobalsAux (heap : Heap) : Nat → Nat → List (Nat × HeapCell)
   | _, 0 => []
   | idx, n + 1 =>
       match heap[idx]? with
@@ -334,7 +334,7 @@ private def snapshotGlobalsAux (heap : Heap) : Nat → Nat → List (Nat × Heap
 def snapshotGlobals (ctx : ProgramCtx) (s : Store) : List (Nat × HeapCell) :=
   snapshotGlobalsAux s.heap 0 ctx.globals.size
 
-private def restoreGlobalsAux (s : Store) : List (Nat × HeapCell) → Except Stop Store
+def restoreGlobalsAux (s : Store) : List (Nat × HeapCell) → Except Stop Store
   | [] => .ok s
   | (gid, cell) :: rest => do
       let s' ← s.updateCell ⟨gid⟩ (fun _ => .ok cell)
@@ -343,11 +343,11 @@ private def restoreGlobalsAux (s : Store) : List (Nat × HeapCell) → Except St
 def restoreGlobals (saved : List (Nat × HeapCell)) (s : Store) : Except Stop Store :=
   restoreGlobalsAux s saved
 
-private def globalLocList : Nat → Nat → List Loc
+def globalLocList : Nat → Nat → List Loc
   | _, 0 => []
   | idx, n + 1 => Loc.base ⟨idx⟩ :: globalLocList (idx + 1) n
 
-private def paramLocsOf (frameEnv : LocalEnv) : List Param → List Loc
+def paramLocsOf (frameEnv : LocalEnv) : List Param → List Loc
   | [] => []
   | p :: rest =>
       match frameEnv.lookup p.id with

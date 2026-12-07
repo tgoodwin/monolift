@@ -8,7 +8,7 @@ path = "../../third_party/golean"
 
 [[lean_lib]]
 name = "Monolift"
-globs = ["Monolift.Boundary", "Monolift.BoundaryProofs", "Monolift.Cut", "Monolift.Footprint"]
+globs = ["Monolift.Boundary", "Monolift.BoundaryProofs", "Monolift.BoundaryIsoProofs", "Monolift.Cut", "Monolift.Footprint"]
 
 [[lean_exe]]
 name = "monolift-cut"

@@ -182,40 +182,34 @@ Two failure experiments extend this classification:
 
 ## Formal Proofs
 
-### Current Proofs
+Our proofs live in [`BoundaryProofs.lean`](Monolift/BoundaryProofs.lean) and
+[`BoundaryIsoProofs.lean`](Monolift/BoundaryIsoProofs.lean) and verify the
+executable Lean code in `Boundary.lean` directly, using only standard Lean
+kernel axioms and no unproven assumptions.
 
-[`BoundaryProofs.lean`](Monolift/BoundaryProofs.lean) verifies properties
-directly on the executable functions in `Boundary.lean` using only standard
-Lean kernel axioms and no unproven assumptions:
+The proof plan has four layers, each building on the one before it:
 
-- **Two inductive invariants of the value copier (`copyCell` and `copyValue`):**
-  1. *Caller heap preservation:* copying any value graph leaves every existing
-     heap cell at index `< s.heap.size` unchanged.
-  2. *Reference freshness:* every heap reference directly inside a copied value
-     targets a newly allocated cell at index `≥ s.heap.size`, severing aliasing
-     with the caller heap.
-- **Three explicit refusal guards:** channels always refuse under copying,
-  closures always refuse under `ClosurePolicy.refuse`, and `deliverError`
-  always returns `none` when a cut lacks a trailing `error` return.
-
-### Next Landmark
-
-The current proofs cover single boundary transitions in isolation. The next
-formal landmark is one preservation theorem spanning full execution of a
-restricted sequential GoCore fragment:
-
-> **Target theorem (cut preservation):** For a restricted sequential GoCore
-> fragment, if a cut `C` satisfies admissibility condition `A` (disjoint roots,
-> no shared globals, no channels, and no unmodeled effects), then executing `P`
-> under `copyByValue` preserves the caller heap and produces the same result as
-> ordinary local execution `⟦P⟧`.
-
-Together, `Boundary.lean`, the counterexample suite, and one proved
-preservation theorem form a complete semantic story: an executable boundary
-definition, an admissibility rule, a proof that satisfying the rule implies
-preservation, and concrete counterexamples showing why each premise matters.
-
-## Open Questions
+1. **Boundary isolation** *(done)*
+   - Copying arguments at cut entry and return values at exit never modifies
+     caller memory, restores caller globals on return, and keeps every pointer
+     reachable from copied values strictly inside fresh memory.
+   - Copied values and heap graphs preserve the exact data and pointer
+     structure of the originals, including shared internal aliases and cycles.
+   - Unsupported forms (channels, strict closures, and missing error returns)
+     always refuse explicitly.
+2. **Cut body framing** *(next)*
+   - For a small sequential subset of GoCore, prove that once a cut starts with
+     isolated copies and touches no globals, executing its body never modifies
+     caller memory.
+3. **Stateless preservation** *(target landmark)*
+   - Combine layers 1 and 2: because the cut receives equivalent copies and
+     cannot modify caller memory, running an admissible stateless cut through
+     the boundary produces the same caller state and return value as the local
+     reference run.
+4. **Singletons and failures** *(later)*
+   - Extend preservation to persistent singletons (when callers never access
+     the receiver directly) and prove that injected boundary errors only
+     produce error outcomes permitted by the cut signature.
 
 Before investing effort in proofs over multiple GoCore execution steps, we need
 to decide what role this formalization should play in the thesis:
@@ -231,7 +225,7 @@ to decide what role this formalization should play in the thesis:
 
 - [`README.md`](README.md): build commands, CLI flags, JSON schema, and `go test` usage.
 - [`Monolift/Boundary.lean`](Monolift/Boundary.lean): pure copy, singleton, and failure transitions.
-- [`Monolift/BoundaryProofs.lean`](Monolift/BoundaryProofs.lean): Lean proofs over `Boundary.lean`.
+- [`Monolift/BoundaryProofs.lean`](Monolift/BoundaryProofs.lean) and [`Monolift/BoundaryIsoProofs.lean`](Monolift/BoundaryIsoProofs.lean): Lean proofs over `Boundary.lean`.
 - [`Monolift/Footprint.lean`](Monolift/Footprint.lean): root discovery, reachability, and access tracking.
 - [`Monolift/Cut.lean`](Monolift/Cut.lean): GoCore cut driver and JSON observer.
 - [`fixtures_test.go`](fixtures_test.go) and [`testdata/liftability/README.md`](../../testdata/liftability/README.md): executable fixture suite.

@@ -2,6 +2,42 @@
 
 Newest entries come first. The **Current direction** in the newest entry is the starting point for the next session. Entries record decisions and work, not implementation guarantees.
 
+## 2026-12-06 — Session 6 — Layer 1 (Boundary isolation) proofs completed
+
+### Current direction
+
+Layer 1 of the proof roadmap (**Boundary isolation**) is complete in Lean 4 directly over executable `Monolift.Boundary` (`BoundaryProofs.lean` + `BoundaryIsoProofs.lean`, zero `sorry`, standard kernel axioms only), alongside the 34-subtest Go differential suite (`go test -v ./experiments/gocore-cut`). Next formal layer is **Cut body framing** (Layer 2: proving a restricted sequential GoCore fragment preserves caller memory across execution steps once `onEntry` isolates cut parameters).
+
+### Completed work and verified observations
+
+- **Completed Layer 1 proofs** ([`experiments/gocore-cut/Monolift/BoundaryIsoProofs.lean`](../../experiments/gocore-cut/Monolift/BoundaryIsoProofs.lean), added to `lakefile.toml`):
+  - **`onReturn_copyByValue_sound`**: proves that `Boundary.onReturn` under `copyByValue` restores every saved caller global, leaves all other pre-return cells untouched, keeps `[s.heap.size, s'.heap.size)` closed, and guarantees every returned value's transitively reachable heap graph is disjoint from `< s.heap.size`.
+  - **`copyValue_isomorphic`**: proves that for any well-formed heap (`HeapBounded`) and value (`ValueBounded`), `copyValue` produces a structurally isomorphic value (`ValueIso`) and heap graph (`MemoGraphIso`) under a bijective memo map (`MemoWf`), preserving primitives, structs, slice/map headers, closure identities, shared internal aliases, and cycles.
+- **Verification**: `lake build Monolift.BoundaryProofs Monolift.BoundaryIsoProofs monolift-cut` passed (`129/129` jobs, 0 warnings), `#print axioms` confirmed standard Lean kernel axioms only (`[propext, Classical.choice, Quot.sound]`, zero `sorryAx`), and `go test -v ./experiments/gocore-cut` passed all 34/34 subtests in 11.3s.
+
+### Next question
+
+Should we commit this Layer 1 completion checkpoint and then start Layer 2 (**Cut body framing** over a restricted sequential GoCore fragment), or pause for advisor review of `CONCEPTS.md` first?
+
+## 2026-12-06 — Session 5 — Transitive heap-graph disjointness and onEntry proofs
+
+### Current direction
+
+The `experiments/gocore-cut` checkpoint (`88ed598`) is committed with the advisor-ready conceptual overview (`CONCEPTS.md`), and `Monolift/BoundaryProofs.lean` now proves full transitive heap-graph disjointness directly on `Boundary.copyValue` and `Boundary.onEntry` under `BoundaryModel.copyByValue` (zero `sorry`, standard Lean kernel axioms only). Next step is either proving the matching `onReturn` isolation lemma + multi-step preservation over a restricted sequential GoCore fragment, or evaluating Monolift's static analyzer against the 11-fixture GoCore differential oracle while sharing `CONCEPTS.md` with the advisor.
+
+### Completed work and verified observations
+
+- **Checkpoint committed**: `88ed598` on `research/lean-experiments` (including `.gitignore` `/monolift` fix, `vendor/golean` → `third_party/golean`, `CONCEPTS.md` revisions from user margin review, `Boundary.lean`, `BoundaryProofs.lean`, `fixtures_test.go`, and 11 Go fixtures).
+- **Transitive freshness & `onEntry` proofs** ([`experiments/gocore-cut/Monolift/BoundaryProofs.lean`](../../experiments/gocore-cut/Monolift/BoundaryProofs.lean)):
+  - Added `CellFresh`, `FreshRegionClosedExcept`, `FreshRegionClosed`, `ValueRef`, `CellRef`, `HeapStep`, `HeapReachable`, and `ValueReachable`.
+  - Proved **`copyValue_transitively_disjoint`**: copying any `GoValue` produces a closed fresh region `[s.heap.size, st'.store.heap.size)` and guarantees that every address transitively reachable in any number of heap hops from `v'` lies at `≥ s.heap.size`.
+  - Proved **`onEntry_copyByValue_sound`**: lifted caller-heap preservation and transitive heap-graph disjointness directly to `Boundary.onEntry` under `BoundaryModel.copyByValue` (every caller heap cell outside package globals and cut parameters is unchanged, the fresh region is closed, and every cut parameter's transitively reachable heap graph lies strictly inside `[s.heap.size, s'.heap.size)`).
+- **Verification**: `lake build Monolift.BoundaryProofs monolift-cut` passed (128/128 jobs, 0 warnings), `#print axioms` confirmed only standard Lean axioms (`[propext, Classical.choice, Quot.sound]`, zero `sorryAx`), and `go test -v ./experiments/gocore-cut` passed all 34/34 subtests in 10.3s.
+
+### Next question
+
+Should the next proof step lift `onReturn` (and begin a multi-step frame/preservation proof over a restricted sequential GoCore fragment), or check Monolift's static compiler admission rules against the 11 GoCore differential fixtures?
+
 ## 2026-12-06 — Session 4 — Kernel-checked Lean proofs over Monolift.Boundary
 
 ### Current direction
