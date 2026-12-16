@@ -219,16 +219,45 @@ The proof plan has four layers, each building on the one before it:
      the receiver directly), read-only startup globals, and prove that injected
      boundary errors only produce error outcomes permitted by the cut signature.
 
-## Open Questions
+## Connecting Semantics to the Compiler
 
-With the stateless preservation landmark complete, the next choice is where to
-invest effort for the thesis:
+Prior work on verifying Go systems, such as Goose, Perennial, and Grove,
+translates a supported Go subset into a formal language and proves properties
+about one hand written application against a small trusted network library.
+Monolift faces a different problem: its compiler must automatically analyze
+existing Go monoliths and decide which cuts can safely cross a network boundary.
 
-1. **Extend the Lean proofs (Layer 4):** prove preservation for persistent
-   singletons, read-only startup globals, and caller-visible failure refinement.
-2. **Connect back to the Go compiler:** test Monolift's static admission rules
-   directly against the GoCore differential oracle and shift focus back to the
-   compiler and adaptive deployment controller.
+Four established architectural paths connect a formal semantics in Lean to a
+real Go compiler:
+
+1. **Verified compiler pass (CompCert, CakeML):** implement the analyzer and
+   transformer inside Lean over GoCore and run it directly as the compiler.
+   This gives the strongest guarantee on the supported Go subset, though real
+   applications using unmodeled standard library packages fail closed.
+2. **Translation validation (Alive2, CompCert validators):** keep the compiler
+   in Go, emit a compact checkable certificate for each candidate cut, and
+   verify that certificate in Lean. This avoids verifying the entire Go
+   compiler while requiring a clean trust boundary between Go analysis facts
+   and Lean checks.
+3. **Formalized rules with a differential oracle (our current path):** prove
+   the admissibility rules sound in Lean over GoCore (Layers 1 through 3),
+   implement matching static checks in Monolift's Go compiler
+   (`pkg/compiler/liftability`), and differentially test the Go analyzer
+   against GoCore fixtures to expose soundness bugs and missing rules.
+4. **Generated runtime verification (Goose, Perennial, Grove):** verify that
+   Monolift's generated RPC client, server handler, codec, and retry logic
+   satisfy the contract assumed by `BoundaryModel`. This complements Path 3:
+   Path 3 justifies when a cut is admissible, while Path 4 justifies that
+   generated transport code implements the boundary contract.
+
+## Next Steps
+
+With the stateless preservation landmark complete, the immediate next step is
+to run Monolift's static analyzer (`pkg/compiler/liftability`) against the 11
+fixtures in `testdata/liftability/` and compare its static verdicts side by
+side against the GoCore differential oracle. That cross check separates real
+soundness bugs in the Go analyzer from modeling gaps that should guide Layer 4
+(persistent singletons, read only startup globals, and failure refinement).
 
 ## References
 

@@ -2,6 +2,25 @@
 
 Newest entries come first. The **Current direction** in the newest entry is the starting point for the next session. Entries record decisions and work, not implementation guarantees.
 
+## 2026-12-07 — Session 3 — Compiler vs. GoCore differential oracle cross-check
+
+### Current direction
+
+Adopted **Path 3** (formalized rules proved sound in Lean over GoCore + differential oracle testing against Monolift's static Go compiler in `pkg/compiler/liftability/`), documenting all four established paths (verified compiler pass, translation validation, formalized rules + differential oracle, generated runtime verification) in `experiments/gocore-cut/CONCEPTS.md`. The first cross-check of `pkg/compiler/liftability` against all 14 cuts in `testdata/liftability/` immediately uncovered concrete soundness and modeling gaps in the Go static analyzer.
+
+### Completed work and verified observations
+
+- **Cross-check harness added**: [`experiments/gocore-cut/compiler_crosscheck_test.go`](../../experiments/gocore-cut/compiler_crosscheck_test.go) stages each fixture as an isolated temporary module and runs `pkg/compiler/liftability.Classify` side by side with the GoCore differential oracle (`failure-free` vs. `copy-by-value` + `error-at-entry`) across all 14 cuts (`go test -count=1 -v -run TestCompilerOracleCrossCheck ./experiments/gocore-cut` passed).
+- **Concrete findings from the cross-check**:
+  1. **Missing `*ssa.MapUpdate` check (latent soundness bug):** `map-mutation/PutKey` was refused *only* for `MLV2_NO_ERROR_CHANNEL`. `pkg/compiler/liftability/effects.go` flags pointer stores (`Mutate`) and slice stores (`BumpSlice`) via `*ssa.Store`, but does not inspect `*ssa.MapUpdate` (`m["a"] = 42`). Adding an `error` return to `PutKey` would cause the compiler to admit a cut that diverges (`42` vs. `1`) in GoCore.
+  2. **Unchecked singleton containment (explicit soundness gap):** `singleton-counter/Increment` is admitted as `liftable` even though `contract.receiver-read-only` is violated (`store through receiver-derived address`), because `decision.go` does not map `contract.receiver-read-only` to a refusal or distinguish stateless admission from contained-singleton admission (nor check that callers do not read `counter.n` directly).
+  3. **Unenforced OS side-effect check:** `unmodeled-io/LogAndShift` reports `effects.no-os-side-effects` (`os`, `syscall`), which has no refusal rule in `decision.go`; it was refused only due to `MLV2_NO_ERROR_CHANNEL` (and secondarily `MLV2_REFLECTION_DISPATCH` via `fmt` reaching `reflect.ArrayOf$1`).
+  4. **Aligned cases:** `stateless/Shift`, `nested-cuts/Run` (both `liftable` and `AGREE`), `shared-global/Increment` (`MLV2_SHARED_MUTABLE_STATE`), `closure-mutation/RunClosure` (`MLV2_SHAPE_UNSUPPORTED`), `channel-boundary/SendOne` (`MLV2_CHANNEL_BOUNDARY`), and missing error channels on `nested-cuts/{Shift,ApplyShift}`, `SumSlice`, and `MakePtr` all aligned between static analysis and GoCore.
+
+### Next question
+
+Should we fix the `*ssa.MapUpdate` soundness bug in `pkg/compiler/liftability/effects.go` (plus add error-returning variants of `map-mutation` and `pointer-mutation` so `MLV2_NO_ERROR_CHANNEL` does not mask effect bugs), and design how `pkg/compiler/liftability` should separate stateless admission from contained-singleton admission?
+
 ## 2026-12-07 — Session 2 — Layer 3 (Stateless cut preservation) target landmark proved
 
 ### Current direction
