@@ -104,6 +104,8 @@ Targeted research into the industry shift back toward modular monoliths, focusin
 ## Go verification foundations (November 2026)
 
 - [GoLean and Goose/Perennial for Monolift](2026-11-29-golean-goose-perennial.md) — compares executable Go semantics and differential testing with Iris ownership and component proofs; distinguishes Lean Perennial from Rocq/Grove and proposes a shared singleton-counter experiment.
+- [GoCore cut-execution experiment](2026-11-29-gocore-cut-experiment.md) — exploratory design for running one GoCore program under several candidate cuts and comparing observable behavior before defining an admission verdict.
+- [Monolift distribution requirements](monolift-semantic-requirements.md) — the properties a lift must preserve (state ownership, pass by value, and related requirements) and the differences it permits.
 
 ## How to add a new research effort
 

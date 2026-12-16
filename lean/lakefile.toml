@@ -3,7 +3,7 @@ version = "0.1.0"
 
 [[lean_lib]]
 name = "MonoliftLean"
-globs = ["MonoliftLean.Liftability"]
+globs = ["MonoliftLean.Liftability", "MonoliftLean.Boundary", "MonoliftLean.Admission"]
 
 [[lean_exe]]
 name = "liftability-check"

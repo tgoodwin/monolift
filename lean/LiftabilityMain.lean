@@ -1,4 +1,6 @@
 import MonoliftLean.Liftability
+import MonoliftLean.Boundary
+import MonoliftLean.Admission
 
 open MonoliftLean
 

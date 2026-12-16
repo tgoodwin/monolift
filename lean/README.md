@@ -24,9 +24,34 @@ Lean today. The [canonical Go examples](../testdata/liftability/README.md)
 live outside this directory so static analysis and future verification can
 share them. They are not wired into the Lean check.
 
-The current model proves properties of the abstract summary. It does not yet
-prove that a Go SSA analysis produces a sound summary for arbitrary Go. That
-is a separate integration and soundness step.
+`MonoliftLean.Boundary` adds the first stateful boundary model:
+
+- an abstract heap with location identity;
+- caller and callee resource separation;
+- a frame condition for callee write footprints;
+- local versus isolated boundary writes;
+- explicit entry and return failure outcomes;
+- a generic pointer-mutation counterexample showing that an isolated cut can
+  change caller-visible state.
+
+`MonoliftLean.Admission` adds the first ownership-free admission check:
+
+- value arguments are treated as callee-owned copies;
+- reference arguments, receivers, globals, and escapes are conservatively
+  refused;
+- `Shift` passes from its value-only effect summary;
+- a pointer-mutating summary is refused without predeclared ownership sets.
+
+The summaries are temporary semantic inputs for the generic checker. They are
+not hand-written ownership assumptions; the next integration step is to derive
+the same root and effect facts from Go analysis.
+
+These models are boundary semantics, not transport implementations. They do not
+model JSON, RPC, DSM, timeouts, retries, or a distributed network. The current
+Lean results establish generic properties of the abstract summaries; they do
+not yet establish that a Go SSA analysis produces sound summaries for
+arbitrary Go.
+
 
 ## Run
 
