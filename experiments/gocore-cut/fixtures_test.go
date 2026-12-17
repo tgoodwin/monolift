@@ -117,6 +117,7 @@ func newTestHarness(t *testing.T) *testHarness {
 		"shared-global",
 		"closure-mutation",
 		"singleton-counter",
+		"singleton-contained",
 		"nested-cuts",
 		"unmodeled-io",
 		"slice-aliasing",

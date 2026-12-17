@@ -2,6 +2,24 @@
 
 Newest entries come first. The **Current direction** in the newest entry is the starting point for the next session. Entries record decisions and work, not implementation guarantees.
 
+## 2026-12-16 — Session 4 — Cross-check chooses the oracle by deployment kind
+
+### Current direction
+
+The compiler cross-check now models how Monolift would deploy each admitted cut. The singleton gap is narrowed to two missing compiler checks in the calling code: containment (no direct access to receiver state) and startup state (the receiver is built as its zero value). This entry continues [Session 3](#2026-12-16--session-3--singleton-boundary-model-starts-from-startup-state).
+
+### Completed work and verified observations
+
+- **Deployment kind**: `TestCompilerOracleCrossCheck` infers `singleton` when the static result reports `contract.receiver-read-only` violated and `replicated` otherwise, then compares against `singleton-copy` or `copy-by-value`.
+- **Whole-program judgment**: each case lists every probe that reaches the cut, and the cut diverges if any probe diverges. Static analysis judges the whole program, so a single agreeing probe is not evidence that the cut is safe.
+- **New fixture**: `testdata/liftability/singleton-contained` reaches `Counter` only through `Increment` and builds the zero value. It is the positive singleton case: `liftable`, `singleton`, `AGREE`, `ALIGNED`.
+- **Narrowed gap**: `singleton-counter/Increment` remains `KNOWN_GAP`; under `singleton-copy` exactly `ProbeCounterCallerInit` and `ProbeCounterDirectRead` diverge. All other rows are unchanged.
+- **Verification**: `go run ./testdata/liftability/singleton-contained` printed `2`; `go vet`, `gofmt`, `lake build monolift-cut`, and `go test -count=1 -v ./experiments/gocore-cut` (58 passed) all passed. Logs are in `/tmp/monolift-deploy/`.
+
+### Next question
+
+What is the simplest SSA check over the calling code that refuses `Counter` in `singleton-counter` (direct field read, non-zero construction) while admitting it in `singleton-contained`, and where should it live in the compiler?
+
 ## 2026-12-16 — Session 3 — Singleton boundary model starts from startup state
 
 ### Current direction

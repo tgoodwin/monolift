@@ -20,8 +20,8 @@ type crossCheckCase struct {
 	surface    extract.Surface
 	declKind   string
 	objectName string
-	entryFn    string
-	cutFn      string // empty => find method suffix on singleton-counter
+	entryFns   []string // every probe in the fixture that reaches the cut
+	cutFn      string   // empty => find method suffix on singleton-counter
 	methodSuf  string
 }
 
@@ -117,32 +117,76 @@ func runStaticLiftability(t *testing.T, repoRoot string, tc crossCheckCase) (lif
 	return res.Root, violated
 }
 
-func runGoCoreOracle(t *testing.T, h *testHarness, tc crossCheckCase) (copyVerdict, errorVerdict string) {
+// Deployment kinds the cross-check infers from the static result. Each kind
+// selects the GoCore boundary preset that models how Monolift would deploy
+// the cut.
+const (
+	deployReplicated = "replicated"
+	deploySingleton  = "singleton"
+)
+
+// impliedDeployment reads the deployment kind from the static result. An
+// operation that mutates its receiver needs one persistent remote instance;
+// every other admitted operation is deployed as a stateless replica.
+func impliedDeployment(cls liftability.Classification) string {
+	for _, prop := range cls.Properties {
+		if prop.PropertyID == liftability.PropertyContractReceiverReadOnly && prop.Verdict == liftability.VerdictViolate {
+			return deploySingleton
+		}
+	}
+	return deployReplicated
+}
+
+func oraclePreset(deployment string) string {
+	if deployment == deploySingleton {
+		return "singleton-copy"
+	}
+	return "copy-by-value"
+}
+
+// runGoCoreOracle compares ordinary execution with the boundary preset for
+// the deployment kind across every probe. Static analysis judges the whole
+// program, so the cut counts as diverging if any probe diverges.
+func runGoCoreOracle(t *testing.T, h *testHarness, tc crossCheckCase, deployment string) (copyVerdict, errorVerdict string) {
 	t.Helper()
 	cutFn := tc.cutFn
 	if cutFn == "" && tc.methodSuf != "" {
 		cutFn = h.findMethodFuncID(t, tc.fixture, tc.methodSuf)
 	}
+	preset := oraclePreset(deployment)
+	firstProbe := tc.entryFns[0]
 
 	if tc.fixture == "unmodeled-io" {
-		res := h.runCut(t, tc.fixture, tc.entryFn, cutFn, "failure-free", true)
+		res := h.runCut(t, tc.fixture, firstProbe, cutFn, "failure-free", true)
 		return fmt.Sprintf("unsupported(%s)", res.Status), "n/a"
 	}
 
-	ordinary := h.runCut(t, tc.fixture, tc.entryFn, cutFn, "failure-free", false)
 	if tc.fixture == "channel-boundary" {
-		refused := h.runCut(t, tc.fixture, tc.entryFn, cutFn, "copy-by-value", true)
+		refused := h.runCut(t, tc.fixture, firstProbe, cutFn, preset, true)
 		copyVerdict = fmt.Sprintf("refused(%s)", refused.Status)
 	} else {
-		copied := h.runCut(t, tc.fixture, tc.entryFn, cutFn, "copy-by-value", false)
-		if slices.Equal(ordinary.ProbeResults, copied.ProbeResults) {
-			copyVerdict = fmt.Sprintf("AGREE(%s)", ordinary.Footprint.Status)
+		var diverging []string
+		status := ""
+		for _, probe := range tc.entryFns {
+			ordinary := h.runCut(t, tc.fixture, probe, cutFn, "failure-free", false)
+			copied := h.runCut(t, tc.fixture, probe, cutFn, preset, false)
+			if status == "" {
+				status = ordinary.Footprint.Status
+			}
+			if !slices.Equal(ordinary.ProbeResults, copied.ProbeResults) {
+				diverging = append(diverging, probe)
+				status = ordinary.Footprint.Status
+			}
+		}
+		if len(diverging) == 0 {
+			copyVerdict = fmt.Sprintf("AGREE(%s)", status)
 		} else {
-			copyVerdict = fmt.Sprintf("DIVERGE(%s)", ordinary.Footprint.Status)
+			copyVerdict = fmt.Sprintf("DIVERGE(%s)", status)
+			t.Logf("diverging probes under %s: %v", preset, diverging)
 		}
 	}
 
-	errRun := h.runCut(t, tc.fixture, tc.entryFn, cutFn, "error-at-entry", false)
+	errRun := h.runCut(t, tc.fixture, firstProbe, cutFn, "error-at-entry", false)
 	if errRun.Status == "no-error-channel" {
 		errorVerdict = "no-error-channel"
 	} else {
@@ -165,89 +209,96 @@ func TestCompilerOracleCrossCheck(t *testing.T) {
 		{
 			name: "stateless/Shift", fixture: "stateless",
 			declName: "Shift", surface: extract.SurfaceFunction, declKind: "func",
-			entryFn: "ProbeShift", cutFn: "Shift",
+			entryFns: []string{"ProbeShift"}, cutFn: "Shift",
 		},
 		{
 			name: "pointer-mutation/Mutate", fixture: "pointer-mutation",
 			declName: "Mutate", surface: extract.SurfaceFunction, declKind: "func",
-			entryFn: "ProbeMutate", cutFn: "Mutate",
+			entryFns: []string{"ProbeMutate"}, cutFn: "Mutate",
 		},
 		{
 			name: "shared-global/Increment", fixture: "shared-global",
 			declName: "Increment", surface: extract.SurfaceFunction, declKind: "func",
-			entryFn: "ProbeIncrement", cutFn: "Increment",
+			entryFns: []string{"ProbeIncrement"}, cutFn: "Increment",
 		},
 		{
 			name: "closure-mutation/RunClosure", fixture: "closure-mutation",
 			declName: "RunClosure", surface: extract.SurfaceFunction, declKind: "func",
-			entryFn: "ProbeClosure", cutFn: "RunClosure",
+			entryFns: []string{"ProbeClosure"}, cutFn: "RunClosure",
 		},
 		{
 			name: "singleton-counter/Increment", fixture: "singleton-counter",
 			declName: "Counter", surface: extract.SurfaceStruct, declKind: "type",
-			objectName: "(*Counter).Increment", entryFn: "ProbeCounter", methodSuf: "Increment",
+			objectName: "(*Counter).Increment", methodSuf: "Increment",
+			entryFns: []string{"ProbeCounter", "ProbeCounterCallerInit", "ProbeCounterDirectRead", "ProbeCounterRetryOnError"},
+		},
+		{
+			name: "singleton-contained/Increment", fixture: "singleton-contained",
+			declName: "Counter", surface: extract.SurfaceStruct, declKind: "type",
+			objectName: "(*Counter).Increment", methodSuf: "Increment",
+			entryFns: []string{"ProbeContainedCounter"},
 		},
 		{
 			name: "nested-cuts/Shift", fixture: "nested-cuts",
 			declName: "Shift", surface: extract.SurfaceFunction, declKind: "func",
-			entryFn: "ProbeRun", cutFn: "Shift",
+			entryFns: []string{"ProbeRun"}, cutFn: "Shift",
 		},
 		{
 			name: "nested-cuts/ApplyShift", fixture: "nested-cuts",
 			declName: "ApplyShift", surface: extract.SurfaceFunction, declKind: "func",
-			entryFn: "ProbeRun", cutFn: "ApplyShift",
+			entryFns: []string{"ProbeRun"}, cutFn: "ApplyShift",
 		},
 		{
 			name: "nested-cuts/Run", fixture: "nested-cuts",
 			declName: "Run", surface: extract.SurfaceFunction, declKind: "func",
-			entryFn: "ProbeRun", cutFn: "Run",
+			entryFns: []string{"ProbeRun"}, cutFn: "Run",
 		},
 		{
 			name: "unmodeled-io/LogAndShift", fixture: "unmodeled-io",
 			declName: "LogAndShift", surface: extract.SurfaceFunction, declKind: "func",
-			entryFn: "ProbeLogAndShift", cutFn: "LogAndShift",
+			entryFns: []string{"ProbeLogAndShift"}, cutFn: "LogAndShift",
 		},
 		{
 			name: "slice-aliasing/SumSlice", fixture: "slice-aliasing",
 			declName: "SumSlice", surface: extract.SurfaceFunction, declKind: "func",
-			entryFn: "ProbeSliceRead", cutFn: "SumSlice",
+			entryFns: []string{"ProbeSliceRead"}, cutFn: "SumSlice",
 		},
 		{
 			name: "slice-aliasing/BumpSlice", fixture: "slice-aliasing",
 			declName: "BumpSlice", surface: extract.SurfaceFunction, declKind: "func",
-			entryFn: "ProbeSliceMutation", cutFn: "BumpSlice",
+			entryFns: []string{"ProbeSliceMutation"}, cutFn: "BumpSlice",
 		},
 		{
 			name: "map-mutation/PutKey", fixture: "map-mutation",
 			declName: "PutKey", surface: extract.SurfaceFunction, declKind: "func",
-			entryFn: "ProbeMapMutation", cutFn: "PutKey",
+			entryFns: []string{"ProbeMapMutation"}, cutFn: "PutKey",
 		},
 		{
 			name: "map-mutation/PutKeyErr", fixture: "map-mutation",
 			declName: "PutKeyErr", surface: extract.SurfaceFunction, declKind: "func",
-			entryFn: "ProbeMapMutationErr", cutFn: "PutKeyErr",
+			entryFns: []string{"ProbeMapMutationErr"}, cutFn: "PutKeyErr",
 		},
 		{
 			name: "pointer-mutation/MutateErr", fixture: "pointer-mutation",
 			declName: "MutateErr", surface: extract.SurfaceFunction, declKind: "func",
-			entryFn: "ProbeMutateErr", cutFn: "MutateErr",
+			entryFns: []string{"ProbeMutateErr"}, cutFn: "MutateErr",
 		},
 		{
 			name: "returned-pointer/MakePtr", fixture: "returned-pointer",
 			declName: "MakePtr", surface: extract.SurfaceFunction, declKind: "func",
-			entryFn: "ProbeReturnedPtr", cutFn: "MakePtr",
+			entryFns: []string{"ProbeReturnedPtr"}, cutFn: "MakePtr",
 		},
 		{
 			name: "channel-boundary/SendOne", fixture: "channel-boundary",
 			declName: "SendOne", surface: extract.SurfaceFunction, declKind: "func",
-			entryFn: "ProbeChannel", cutFn: "SendOne",
+			entryFns: []string{"ProbeChannel"}, cutFn: "SendOne",
 		},
 	}
 
 	// knownGaps lists cuts the static analyzer admits even though GoCore shows
 	// them diverging. Any other gap fails the test.
 	knownGaps := map[string]string{
-		"singleton-counter/Increment": "admission does not yet separate stateless cuts from contained singletons",
+		"singleton-counter/Increment": "admission does not yet check singleton containment or startup state",
 	}
 
 	var rows []string
@@ -256,7 +307,8 @@ func TestCompilerOracleCrossCheck(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			staticCls, violated := runStaticLiftability(t, h.repoRoot, tc)
-			copyV, errV := runGoCoreOracle(t, h, tc)
+			deployment := impliedDeployment(staticCls)
+			copyV, errV := runGoCoreOracle(t, h, tc, deployment)
 
 			status := "ALIGNED"
 			isStaticLiftable := staticCls.Admission == liftability.AdmissionLiftable
@@ -277,17 +329,17 @@ func TestCompilerOracleCrossCheck(t *testing.T) {
 				status = "CONSERVATIVE"
 			}
 
-			row := fmt.Sprintf("%-30s | %-10s | %-30s | %-24s | %-16s | %s",
-				tc.name, staticCls.Admission, staticCls.RefusalCode, copyV, errV, status)
+			row := fmt.Sprintf("%-30s | %-10s | %-10s | %-30s | %-24s | %-16s | %s",
+				tc.name, staticCls.Admission, deployment, staticCls.RefusalCode, copyV, errV, status)
 			rows = append(rows, row)
-			t.Logf("\n  static: admission=%s refusal=%q\n  violated: %v\n  oracle: copy=%s err=%s => %s",
-				staticCls.Admission, staticCls.RefusalCode, violated, copyV, errV, status)
+			t.Logf("\n  static: admission=%s deployment=%s refusal=%q\n  violated: %v\n  oracle (%s): copy=%s err=%s => %s",
+				staticCls.Admission, deployment, staticCls.RefusalCode, violated, oraclePreset(deployment), copyV, errV, status)
 		})
 	}
 
-	t.Logf("\n=== Compiler (pkg/compiler/liftability) vs GoCore Oracle ===\n%-30s | %-10s | %-30s | %-24s | %-16s | %s\n%s\n%s",
-		"Fixture/Cut", "Static", "RefusalCode", "GoCore copy-by-value", "GoCore error", "CrossCheck",
-		strings.Repeat("-", 135),
+	t.Logf("\n=== Compiler (pkg/compiler/liftability) vs GoCore Oracle ===\n%-30s | %-10s | %-10s | %-30s | %-24s | %-16s | %s\n%s\n%s",
+		"Fixture/Cut", "Static", "Deploy", "RefusalCode", "GoCore boundary", "GoCore error", "CrossCheck",
+		strings.Repeat("-", 148),
 		strings.Join(rows, "\n"))
 	if len(soundnessGaps) > 0 {
 		t.Logf("\nDetected soundness gaps:\n  - %s", strings.Join(soundnessGaps, "\n  - "))
