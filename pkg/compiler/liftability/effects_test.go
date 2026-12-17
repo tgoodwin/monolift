@@ -5,6 +5,7 @@ import "testing"
 func TestEffectsDetectors(t *testing.T) {
 	ctx, clean := testContextAndOperation(t, "ContextFirst")
 	_, mutate := testContextAndOperation(t, "ParamMutate")
+	_, mapUpdate := testContextAndOperation(t, "ParamMapUpdate")
 	_, escape := testContextAndOperation(t, "ParamEscape")
 	_, globalWrite := testContextAndOperation(t, "GlobalWrite")
 	_, globalRead := testContextAndOperation(t, "GlobalRead")
@@ -14,6 +15,7 @@ func TestEffectsDetectors(t *testing.T) {
 
 	assertDetectorVerdict(t, effectsNoParamHeapMutationDetector{}, ctx, clean, VerdictHold)
 	assertDetectorVerdict(t, effectsNoParamHeapMutationDetector{}, ctx, mutate, VerdictViolate)
+	assertDetectorVerdict(t, effectsNoParamHeapMutationDetector{}, ctx, mapUpdate, VerdictViolate)
 	assertDetectorVerdict(t, effectsNoParamHeapMutationDetector{}, ctx, Operation{}, VerdictUnknown)
 
 	assertDetectorVerdict(t, effectsNoParamEscapeDetector{}, ctx, clean, VerdictHold)

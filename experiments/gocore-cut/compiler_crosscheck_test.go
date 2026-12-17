@@ -153,11 +153,11 @@ func runGoCoreOracle(t *testing.T, h *testHarness, tc crossCheckCase) (copyVerdi
 
 // TestCompilerOracleCrossCheck compares Monolift's static SSA liftability
 // analyzer (`pkg/compiler/liftability`) against our GoCore differential oracle
-// across all 11 fixtures in `testdata/liftability/`.
+// across the fixtures in `testdata/liftability/`.
 //
-// This test logs the full comparison matrix and flags concrete soundness gaps
-// (where static analysis admits a cut that diverges under copy-by-value) versus
-// expected refusals and modeling gaps.
+// This test logs the full comparison matrix. It fails when static analysis
+// admits a cut that GoCore shows diverging or refusing, unless the cut is
+// listed in knownGaps.
 func TestCompilerOracleCrossCheck(t *testing.T) {
 	h := newTestHarness(t)
 
@@ -223,6 +223,16 @@ func TestCompilerOracleCrossCheck(t *testing.T) {
 			entryFn: "ProbeMapMutation", cutFn: "PutKey",
 		},
 		{
+			name: "map-mutation/PutKeyErr", fixture: "map-mutation",
+			declName: "PutKeyErr", surface: extract.SurfaceFunction, declKind: "func",
+			entryFn: "ProbeMapMutationErr", cutFn: "PutKeyErr",
+		},
+		{
+			name: "pointer-mutation/MutateErr", fixture: "pointer-mutation",
+			declName: "MutateErr", surface: extract.SurfaceFunction, declKind: "func",
+			entryFn: "ProbeMutateErr", cutFn: "MutateErr",
+		},
+		{
 			name: "returned-pointer/MakePtr", fixture: "returned-pointer",
 			declName: "MakePtr", surface: extract.SurfaceFunction, declKind: "func",
 			entryFn: "ProbeReturnedPtr", cutFn: "MakePtr",
@@ -232,6 +242,12 @@ func TestCompilerOracleCrossCheck(t *testing.T) {
 			declName: "SendOne", surface: extract.SurfaceFunction, declKind: "func",
 			entryFn: "ProbeChannel", cutFn: "SendOne",
 		},
+	}
+
+	// knownGaps lists cuts the static analyzer admits even though GoCore shows
+	// them diverging. Any other gap fails the test.
+	knownGaps := map[string]string{
+		"singleton-counter/Increment": "admission does not yet separate stateless cuts from contained singletons",
 	}
 
 	var rows []string
@@ -251,6 +267,12 @@ func TestCompilerOracleCrossCheck(t *testing.T) {
 			if isStaticLiftable && oracleUnsafe {
 				status = "SOUNDNESS_GAP"
 				soundnessGaps = append(soundnessGaps, fmt.Sprintf("%s: static=Liftable vs oracle=(%s, %s)", tc.name, copyV, errV))
+				if reason, known := knownGaps[tc.name]; known {
+					status = "KNOWN_GAP"
+					t.Logf("known soundness gap: %s", reason)
+				} else {
+					t.Errorf("soundness gap: static analyzer admits %s but GoCore reports copy=%s err=%s", tc.name, copyV, errV)
+				}
 			} else if !isStaticLiftable && !oracleUnsafe && !strings.HasPrefix(copyV, "unsupported") {
 				status = "CONSERVATIVE"
 			}

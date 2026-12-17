@@ -252,12 +252,22 @@ real Go compiler:
 
 ## Next Steps
 
-With the stateless preservation landmark complete, the immediate next step is
-to run Monolift's static analyzer (`pkg/compiler/liftability`) against the 11
-fixtures in `testdata/liftability/` and compare its static verdicts side by
-side against the GoCore differential oracle. That cross check separates real
-soundness bugs in the Go analyzer from modeling gaps that should guide Layer 4
-(persistent singletons, read only startup globals, and failure refinement).
+[`compiler_crosscheck_test.go`](compiler_crosscheck_test.go) runs Monolift's
+static analyzer (`pkg/compiler/liftability`) side by side with the GoCore
+differential oracle across 16 cuts in `testdata/liftability/`. It fails when
+the analyzer admits a cut that GoCore shows diverging, unless the cut appears
+in an explicit list of known gaps. The first run found three gaps:
+
+1. **Map writes** *(fixed)*: the analyzer missed writes through a map argument.
+   Variants of `PutKey` and `Mutate` that return `error` now confirm the
+   analyzer refuses map and pointer writes for the effect itself, rather than
+   for a missing error return.
+2. **Contained singletons** *(known gap)*: the analyzer admits
+   `(*Counter).Increment` without checking that the receiver persists remotely
+   or that callers never read it directly. Admission needs separate rules for
+   stateless cuts and contained singletons, which also shapes Layer 4.
+3. **OS side effects** *(open)*: the analyzer reports reachable `os` and
+   `syscall` packages but has no rule that refuses them.
 
 ## References
 

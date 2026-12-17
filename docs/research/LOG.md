@@ -2,6 +2,23 @@
 
 Newest entries come first. The **Current direction** in the newest entry is the starting point for the next session. Entries record decisions and work, not implementation guarantees.
 
+## 2026-12-16 — Map update soundness fix and enforcing cross-check
+
+### Current direction
+
+Path 3 continues: fix analyzer gaps the GoCore oracle exposes, then design admission for contained singletons. This entry resolves finding 1 from [2026-12-07 Session 3](#2026-12-07--session-3--compiler-vs-gocore-differential-oracle-cross-check). Findings 2 (singleton admission) and 3 (OS side effects) remain open.
+
+### Completed work and verified observations
+
+- **Map update check**: `pkg/compiler/liftability/effects.go` now records `*ssa.MapUpdate` through a parameter-derived map as a parameter mutation (refused as `MLV2_POINTER_ALIAS_UNSUPPORTED`) and through a receiver-derived map as a receiver mutation. A new `ParamMapUpdate` unit fixture covers the detector.
+- **Unmasked fixtures**: Added `PutKeyErr` (`map-mutation`) and `MutateErr` (`pointer-mutation`), which return `error`, so `MLV2_NO_ERROR_CHANNEL` cannot hide an effect bug. Both are now refused for the effect and diverge in GoCore (`ALIGNED`).
+- **Enforcing cross-check**: `TestCompilerOracleCrossCheck` now fails on any soundness gap except an explicit `knownGaps` list, which holds only `singleton-counter/Increment`.
+- **Verification**: `gofmt`, `go vet`, `go test ./pkg/compiler/liftability`, `lake build monolift-cut` (127 jobs), and `go test -count=1 -v ./experiments/gocore-cut` (34 fixture subtests and 16 cross-check cuts) all passed. Logs are in `/tmp/monolift-mapupdate/`.
+
+### Next question
+
+How should `pkg/compiler/liftability` separate stateless admission from contained-singleton admission? The analyzer must establish that the receiver persists remotely and that callers never read it directly. The same split determines the Layer 4 singleton theorem.
+
 ## 2026-12-07 — Session 3 — Compiler vs. GoCore differential oracle cross-check
 
 ### Current direction

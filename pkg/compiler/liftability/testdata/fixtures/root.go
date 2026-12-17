@@ -87,6 +87,11 @@ func ParamMutate(ctx context.Context, item *Item) error {
 	return nil
 }
 
+func ParamMapUpdate(ctx context.Context, m map[string]int) error {
+	m["a"] = 42
+	return nil
+}
+
 func ParamEscape(ctx context.Context, item *Item) error {
 	GlobalItem = item
 	return nil
