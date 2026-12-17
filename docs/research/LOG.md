@@ -2,6 +2,28 @@
 
 Newest entries come first. The **Current direction** in the newest entry is the starting point for the next session. Entries record decisions and work, not implementation guarantees.
 
+## 2026-12-16 — Session 2 — Singleton execution model clarified
+
+### Current direction
+
+Singleton admission follows the proposal's execution model. The spring 2026 compiler passes (`pkg/compiler/liftability`, `pkg/compiler/stateclass`) predate that model, so they are candidate implementations to revise rather than a design to fit. This entry revises the singleton framing of the [first 2026-12-16 entry](#2026-12-16--map-update-soundness-fix-and-enforcing-cross-check) and the singleton boundary semantics recorded on [2026-12-06 Session 3](#2026-12-06--session-3--persistent-singleton-policy-lost-reply-retries-and-data-graph-edge-cases).
+
+### Agreed clarifications
+
+- **No live migration**: a stateful singleton's placement is fixed at startup. Moving it between local and remote means a process restart that clears its ephemeral state. Dynamic switching applies only to stateless and database-backed operations. State that must survive a restart already lives in an external database. These points match [thesis direction](thesis-direction.md) lines 43, 45, and 66 and `../proposal/sections/liftability.tex`.
+- **Reproducible startup state**: no running state ever crosses to the remote side. The remote service builds its singleton when it starts, so admission requires that the singleton's initial state equal the local program's, built only from startup configuration and not from values the caller computes at runtime.
+- **Containment and uniqueness still apply**: permission to reset on restart does not allow callers to read singleton state directly, and it does not make independent replicas interchangeable.
+
+### Findings and tentative suggestions
+
+- **Model mismatch (finding)**: `Boundary.bindSingletonReceiver` copies the caller's receiver at the first call, which models a handoff that never happens in deployment. `singleton-counter/ProbeCounter` agrees only because the counter is still zero at that call. A probe that changes the receiver before the first call would expose the mismatch.
+- **Suggested next steps (not adopted)**: change the singleton boundary model so the remote instance starts from its own constructed initial state; add a fixture that changes the receiver before the first call; have the cross-check choose its oracle preset by deployment kind; start with a strict containment rule where each use of the receiver in the calling code is a call to an exposed method.
+- **Layer 4 scope (suggestion)**: singleton preservation covers one deployment lifetime from a fresh start. Restart resets both runs and is a permitted observation difference, not a transition to reason about.
+
+### Next question
+
+What admission decisions does the proposal's model require for singletons (startup state reproducibility, containment, uniqueness, retry safety), and which of the existing compiler passes produce them?
+
 ## 2026-12-16 — Map update soundness fix and enforcing cross-check
 
 ### Current direction
