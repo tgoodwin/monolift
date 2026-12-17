@@ -82,6 +82,17 @@ func (ctx *Context) facts(fn *ssa.Function) *functionFacts {
 						facts.paramMutations = append(facts.paramMutations, detail)
 					}
 				}
+			case *ssa.MapUpdate:
+				// Maps are reference values, so a write through a boundary map is
+				// visible to the caller locally but lost once the map is copied.
+				if subject := boundaryOrigin(fn, typed.Map, map[ssa.Value]bool{}); subject != "" {
+					detail := fmt.Sprintf("map update through %s-derived map", subject)
+					if subject == SubjectReceiver {
+						facts.receiverMutations = append(facts.receiverMutations, detail)
+					} else {
+						facts.paramMutations = append(facts.paramMutations, detail)
+					}
+				}
 			case *ssa.MakeClosure:
 				for _, binding := range typed.Bindings {
 					if subject := boundaryOrigin(fn, binding, map[ssa.Value]bool{}); subject != "" {
