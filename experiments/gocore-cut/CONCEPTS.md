@@ -147,10 +147,13 @@ A `BoundaryModel` configures five independent behaviors at a cut:
 - **Globals (`shared`, `isolatePerCall`, or `isolatePersistent`):** either
   share package globals with the caller, give each cut call its own isolated
   copy, or keep one persistent remote copy across calls while leaving the
-  caller's globals untouched.
+  caller's globals untouched. The persistent copy starts from the globals as
+  they stand right after package initialization.
 - **Receiver (`perCall` or `singleton`):** either copy a method's receiver on
-  every call, or copy it once into a persistent remote object that serves all
-  later calls while leaving the caller's copy untouched.
+  every call, or bind it to one persistent remote object that serves all calls
+  while leaving the caller's copy untouched. Monolift fixes singleton
+  placement at startup and never migrates running state, so the remote object
+  starts from its own zero value rather than from the caller's object.
 - **Closures (`copyEnvironment` or `refuse`):** either copy a closure's
   captured variables across the cut, or refuse closures outright under a strict
   RPC policy.

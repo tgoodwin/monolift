@@ -24,6 +24,22 @@ func ProbeCounter() uint64 {
 	return last
 }
 
+// ProbeCounterCallerInit builds the receiver with runtime state before the
+// first call. A remote singleton starts from its own startup state, so it
+// cannot see n=5: the local run returns 7 while the remote run returns 2.
+func ProbeCounterCallerInit() uint64 {
+	counter := &Counter{n: 5}
+	var last uint64
+	for i := 0; i < 2; i++ {
+		result, err := counter.Increment()
+		if err != nil {
+			panic(err)
+		}
+		last = result
+	}
+	return last
+}
+
 // ProbeCounterDirectRead violates singleton containment: the caller directly
 // reads the receiver field after calling Increment through the cut.
 func ProbeCounterDirectRead() uint64 {

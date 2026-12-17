@@ -174,7 +174,10 @@ def parse (s : String) : Except String BoundaryModel :=
 end BoundaryModel
 
 /-- Persistent remote-service state carried across repeated invocations of a cut
-under `ReceiverPolicy.singleton` / `GlobalPolicy.isolatePersistent`. -/
+under `ReceiverPolicy.singleton` / `GlobalPolicy.isolatePersistent`. The
+driver seeds `remoteGlobals?` with the globals as they stand right after
+package initialization, because the remote service starts from startup state
+rather than from the caller's state at the first call. -/
 structure PersistentState where
   receiverMap : List (Addr × Addr) := []
   remoteGlobals? : Option (List (Nat × HeapCell)) := none
@@ -354,12 +357,15 @@ def paramLocsOf (frameEnv : LocalEnv) : List Param → List Loc
       | some loc => loc :: paramLocsOf frameEnv rest
       | none => paramLocsOf frameEnv rest
 
-/-- Bind the first parameter (receiver) to a persistent remote copy under
-`ReceiverPolicy.singleton`: on the first call for a given caller address,
-deep-copy the receiver object into a fresh remote cell and record the mapping;
-on subsequent calls, reuse the same remote cell so service state persists
-across invocations while remaining isolated from the caller heap. -/
-private def bindSingletonReceiver (closures : ClosurePolicy) (st : CopyState)
+/-- Bind the first parameter (receiver) to a persistent remote instance under
+`ReceiverPolicy.singleton`. Monolift fixes singleton placement at startup and
+never migrates running state, so the remote service builds its own instance:
+on the first call for a given caller address, allocate a fresh remote cell
+holding the zero value of the receiver's type and record the mapping. The
+caller's object is never copied. Later calls reuse the same remote cell, so
+service state persists across invocations while staying isolated from the
+caller heap. -/
+private def bindSingletonReceiver (ctx : ProgramCtx) (closures : ClosurePolicy) (st : CopyState)
     (persistent : PersistentState) (recvLoc : Loc) :
     Except Stop (CopyState × PersistentState) := do
   let recvCellAddr := Footprint.locBaseAddr recvLoc
@@ -372,11 +378,17 @@ private def bindSingletonReceiver (closures : ClosurePolicy) (st : CopyState)
             .ok (.value ty (.addr (replaceBaseAddr remoteAddr loc))))
           .ok ({ store := s', memo := (oldAddr, remoteAddr) :: st.memo }, persistent)
       | none =>
-          let (remoteAddr, st') ← copyCell (copyFuel st.store) closures st oldAddr
-          let s' ← st'.store.updateCell recvCellAddr (fun _ =>
-            .ok (.value ty (.addr (replaceBaseAddr remoteAddr loc))))
-          let persistent' := { persistent with receiverMap := (oldAddr, remoteAddr) :: persistent.receiverMap }
-          .ok ({ st' with store := s' }, persistent')
+          match Heap.lookup st.store.heap (.base oldAddr) with
+          | some (.value objTy _) =>
+              let zero ← defaultValue ctx objTy
+              let (remoteLoc, s1) := st.store.allocCell (.value objTy zero)
+              let remoteAddr := Footprint.locBaseAddr remoteLoc
+              let s' ← s1.updateCell recvCellAddr (fun _ =>
+                .ok (.value ty (.addr (replaceBaseAddr remoteAddr loc))))
+              let persistent' := { persistent with receiverMap := (oldAddr, remoteAddr) :: persistent.receiverMap }
+              .ok ({ store := s', memo := (oldAddr, remoteAddr) :: st.memo }, persistent')
+          | _ =>
+              .error (.unsupported "boundary singleton: receiver does not point to a value cell")
   | _ =>
       let st' ← copyCellInPlace closures st recvLoc
       .ok (st', persistent)
@@ -410,7 +422,7 @@ def onEntry (ctx : ProgramCtx) (model : BoundaryModel) (cut : FuncId)
           | none => Footprint.difference (Footprint.envRoots frameEnv) resultLocs
         match model.receiver, orderedParams with
         | .singleton, recvLoc :: restParams =>
-            let (st1, pers1) ← bindSingletonReceiver model.closures st pers recvLoc
+            let (st1, pers1) ← bindSingletonReceiver ctx model.closures st pers recvLoc
             pers := pers1
             st ← copyCellsInPlace model.closures st1 restParams
         | _, allParams =>

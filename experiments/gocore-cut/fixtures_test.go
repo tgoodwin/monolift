@@ -500,6 +500,21 @@ func TestSingletonBoundarySemantics(t *testing.T) {
 		}
 	})
 
+	// Caller-built initial state: the remote singleton starts from its own zero
+	// value instead of copying the caller's object, so it never sees n=5.
+	// Ordinary returns 7, singleton-copy returns 2.
+	t.Run("singleton-counter/caller-init-diverges", func(t *testing.T) {
+		ordinary := h.runCut(t, "singleton-counter", "ProbeCounterCallerInit", incFID, "failure-free", false)
+		singleton := h.runCut(t, "singleton-counter", "ProbeCounterCallerInit", incFID, "singleton-copy", false)
+		if ordinary.Status != "ok" || singleton.Status != "ok" {
+			t.Fatalf("expected both ok, got ordinary=%q singleton=%q", ordinary.Status, singleton.Status)
+		}
+		if !strings.Contains(ordinary.ProbeResults[0], "int 7 ") || !strings.Contains(singleton.ProbeResults[0], "int 2 ") {
+			t.Fatalf("expected ordinary=7 singleton=2, got ordinary=%v singleton=%v",
+				ordinary.ProbeResults, singleton.ProbeResults)
+		}
+	})
+
 	// Shared-state cuts still diverge under singleton-copy when the caller reads
 	// the mutated pointer or global directly.
 	t.Run("shared-global/still-diverges-under-singleton", func(t *testing.T) {

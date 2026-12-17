@@ -454,7 +454,12 @@ def runCut (ep : CLI.EnumProgram) (cut : FuncId) (boundary : BoundaryModel)
   let probeResultLocs ← pinResultLocs frameEnv ep.func.results.toList
   let m : MultiConfig :=
     ⟨#[.running (.exec ep.func.body frameEnv (.frame [] [] [] [] .stop ep.func.id)) none], s₃, 0⟩
-  poolCutLoop fuel ep.ctx ep.func.id cut probeResultLocs boundary stopOnEntry m {} {} [] initSteps 0 0 none []
+  -- A persistent remote service starts from post-initialization globals.
+  let startupPersistent : PersistentState :=
+    if boundary.globals == .isolatePersistent then
+      { remoteGlobals? := some (Boundary.snapshotGlobals ep.ctx σ₁) }
+    else {}
+  poolCutLoop fuel ep.ctx ep.func.id cut probeResultLocs boundary stopOnEntry m {} startupPersistent [] initSteps 0 0 none []
 
 def main (args : List String) : IO UInt32 := do
   match parseArgs args {} with

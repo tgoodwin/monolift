@@ -2,6 +2,28 @@
 
 Newest entries come first. The **Current direction** in the newest entry is the starting point for the next session. Entries record decisions and work, not implementation guarantees.
 
+## 2026-12-16 — Session 3 — Singleton boundary model starts from startup state
+
+### Current direction
+
+The GoCore singleton boundary model now matches the execution model agreed in [Session 2](#2026-12-16--session-2--singleton-execution-model-clarified): a remote singleton starts from startup state and never receives running state from the caller. The next step is singleton admission in the compiler, checked by a cross-check that chooses its oracle preset by deployment kind.
+
+### Completed work and verified observations
+
+- **Receiver**: `Boundary.bindSingletonReceiver` now allocates a fresh remote object holding the zero value of the receiver's type on the first call, instead of deep-copying the caller's object. Later calls reuse the remote object as before.
+- **Globals**: `Cut.runCut` seeds `PersistentState.remoteGlobals?` with the globals right after package initialization under `isolatePersistent`, instead of copying the caller's globals at the first call.
+- **New probe**: `singleton-counter/ProbeCounterCallerInit` builds `&Counter{n: 5}` before calling `Increment` twice. The local run returns `7` and `singleton-copy` returns `2`; the old model returned `7` and hid the mismatch. The subtest `singleton-counter/caller-init-diverges` checks both values.
+- **Verification**: `lake build monolift-cut` (127 jobs); `lake build Monolift.BoundaryProofs Monolift.BoundaryIsoProofs Monolift.CutFraming Monolift.CutPreservation` (68 jobs, 0 errors, 0 warnings); `gofmt` and `go vet`; `go test -count=1 -v ./experiments/gocore-cut` (57 passed). All existing singleton subtests still pass. Logs are in `/tmp/monolift-singleton/`.
+
+### Limits
+
+- No fixture yet distinguishes post-initialization globals from the caller's globals at the first call; existing fixtures produce the same results under both.
+- A zero value is the simplest startup state. A singleton built by a constructor such as `NewCounter(cfg)` would need the model to run that constructor remotely at startup.
+
+### Next question
+
+How should the cross-check pair the compiler's admission and deployment-kind outputs with the oracle (`copy-by-value` for replicated cuts, `singleton-copy` for singletons), and what strict containment rule should the compiler enforce first?
+
 ## 2026-12-16 — Session 2 — Singleton execution model clarified
 
 ### Current direction
